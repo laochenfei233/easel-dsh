@@ -10,33 +10,57 @@
 
 </div>
 
-Easel-dsh 是基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 构建的桌面版社媒运营工作台：把选题、拆解、AI 创作、排期、发布收进一个本地优先的桌面应用，由可组合的 agent 技能驱动。
+Easel-dsh 是基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 构建的桌面版社媒运营工作台：把选题、策划、创作、发布、复盘收进一个本地优先的桌面应用，由可组合的 agent 技能驱动。
 
 > 灵感来源 [ZJU-REAL/Easel](https://github.com/ZJU-REAL/Easel)，技术底座 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)，感谢两个上游项目。
 
 <img src="assets/readme/workbench.png" alt="Easel-dsh 工作台首屏" width="100%">
 
-## 功能一览
+## 五个阶段，一条工作流
 
-| 模块 | 能力 |
+选题、策划、创作、发布、复盘。五个阶段不是五套工具：热点、日历、草稿、发布和数据在同一条线上，前一步的产物就是后一步的输入。
+
+### 01 选题 · 热点雷达
+
+跨平台热榜、关注词和排名变化收在同一张雷达里；看到值得做的，把正文直接抓进选题库。
+
+<img src="assets/readme/radar.png" alt="热点雷达：跨平台热搜聚合、关注词与排名变化" width="100%">
+
+### 02 策划 · 选题库 + 内容日历
+
+选题按状态排在看板上，画像决定语气；日历叠上节假日、调休和 CalDAV，下一条什么时候发，一眼看到。
+
+| 选题库 | 内容日历 |
 |---|---|
-| 创作流 | 立项（创意入库）、拆解（任务清单）、AI 技能创作、成品库 |
-| 情报 | 热点雷达（跨平台热点聚合、关注词、正文抓取）、内容日历（节假日底图、CalDAV 订阅） |
-| 资产 | 媒体库、技能、用户画像；数据默认存本地，设置页可改数据位置并迁移 |
-| 跨设备 | 隔空传送（Air Transfer）：局域网内设备间传送会话、内容库与配置 |
-| 平台与模型 | 多账号管理、多模型接入、发布出口 |
+| <img src="assets/readme/topics.png" alt="选题库：选题看板与画像归属" width="100%"> | <img src="assets/readme/calendar.png" alt="内容日历：节假日底图与排期" width="100%"> |
 
-<img src="assets/readme/features.svg" alt="Easel-dsh 三大能力：一站式创作流、内容资产本地化、多模型随插随用" width="100%">
+### 03 创作 · 技能库 + 对话记录
 
-## 界面速览
+立项、拆解、素材和 AI 技能都在同一个项目里。120+ 技能按流水线分层；agent 在对话里读取选题、改状态、写草稿，模型可以换，上下文不会散。
 
-| 热点雷达 | 选题库 |
+| 技能库 | 真实 AI 轮次 |
 |---|---|
-| <img src="assets/readme/radar.png" alt="热点雷达：跨平台热搜聚合" width="100%"> | <img src="assets/readme/topics.png" alt="选题库：选题看板与画像归属" width="100%"> |
-| **内容日历** | **画像** |
-| <img src="assets/readme/calendar.png" alt="内容日历：节假日底图与排期" width="100%"> | <img src="assets/readme/persona.png" alt="画像：六维人设与默认画像" width="100%"> |
-| **技能库** | **发布中心** |
-| <img src="assets/readme/skills.png" alt="技能库：120 个技能按流水线分层" width="100%"> | <img src="assets/readme/publish.png" alt="发布中心：母版改写与按账号分发" width="100%"> |
+| <img src="assets/readme/skills.png" alt="技能库：120 个技能按流水线分层" width="100%"> | <img src="assets/readme/agent-chat.png" alt="对话记录：agent 读取并更新选题库" width="100%"> |
+
+### 04 发布 · 发布中心
+
+母版一次编辑，按平台规则改写；账号状态、发布出口和排期收在一处。发之前，先看清谁登录了。
+
+<img src="assets/readme/publish.png" alt="发布中心：母版改写、平台规则与按账号分发" width="100%">
+
+### 05 复盘 · 创作数据
+
+粉丝、获赞、关注回到同一条时间线；多窗口增长和最新内容一起看。把表现最好的那条，带回下一次选题。
+
+<img src="assets/readme/review-data.jpg" alt="创作数据：粉丝、获赞、关注与多窗口增长" width="100%">
+
+### 更多 · 画像、内容库、爆款拆解
+
+不打断主流程，但随时能翻到。画像给每条选题归属，内容库按项目归档成品与素材，爆款拆解把一条链接拆成可复用的结构。
+
+| 画像 | 内容库 | 爆款拆解 |
+|---|---|---|
+| <img src="assets/readme/persona.png" alt="画像：六维人设与默认画像" width="100%"> | <img src="assets/readme/content-library.png" alt="内容库：按项目归档的成品与素材" width="100%"> | <img src="assets/readme/breakdown.png" alt="爆款拆解：粘贴对标链接，拆出钩子与结构" width="100%"> |
 
 ## 动态演示
 
@@ -44,7 +68,7 @@ Easel-dsh 是基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-h
 |---|---|
 | <img src="assets/readme/easel-demo-tour.gif" alt="产品导览：工作台、热点雷达、选题库、内容日历、画像" width="100%"> | <img src="assets/readme/easel-demo-agent.gif" alt="真实 AI 轮次：对话驱动 agent 读取与更新选题库" width="100%"> |
 
-演示 GIF 录制于隔离实例：真实服务端、真实模型轮次（agent 真实调用了选题库技能），播放为 2-4 倍速。
+演示 GIF 录制于隔离实例：真实服务端、真实模型轮次（agent 真实调用了选题库技能），播放为 2-4 倍速。截图同样来自隔离 demo 环境，不含真实账号数据。
 
 ## 快速开始
 
