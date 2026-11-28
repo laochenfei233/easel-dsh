@@ -10,33 +10,57 @@
 
 </div>
 
-Easel-dsh is a desktop social-media operations workbench built on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): it brings topic discovery, breakdown, AI writing, scheduling, and publishing into one local-first desktop app, driven by composable agent skills.
+Easel-dsh is a desktop social-media operations workbench built on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): it brings selection, planning, creation, publishing, and review into one local-first desktop app, driven by composable agent skills.
 
 > Inspired by [ZJU-REAL/Easel](https://github.com/ZJU-REAL/Easel), built on [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) — thanks to both upstream projects.
 
 <img src="assets/readme/workbench.png" alt="The Easel-dsh workbench" width="100%">
 
-## Feature overview
+## Five stages, one workflow
 
-| Module | Capabilities |
+Select, plan, create, publish, review. These are not five separate tools: hotspots, the calendar, drafts, publishing, and analytics sit on one line, and each step's output becomes the next step's input.
+
+### 01 Select · Hotspot radar
+
+Cross-platform trending lists, watch keywords, and rank changes live in one radar. When something is worth making, capture the article straight into the topic board.
+
+<img src="assets/readme/radar.png" alt="Hotspot radar: cross-platform trends, watch keywords, and rank changes" width="100%">
+
+### 02 Plan · Topic board + content calendar
+
+Topics sit on a board by status, personas set the voice, and the calendar layers holidays, adjusted workdays, and CalDAV so you can see when the next piece goes out.
+
+| Topic board | Content calendar |
 |---|---|
-| Creation flow | Ideas inbox, task breakdown, AI skill writing, output library |
-| Intelligence | Hotspot radar (cross-platform trends, watch keywords, article capture), content calendar (holiday data, CalDAV subscriptions) |
-| Assets | Media library, skills, user profile; data stays local by default, with a movable data location in settings |
-| Cross-device | Air Transfer: move sessions, content libraries, and configuration between devices over the LAN |
-| Platform & models | Multi-account management, multi-model access, publishing outlets |
+| <img src="assets/readme/topics.png" alt="Topic board: kanban with persona ownership" width="100%"> | <img src="assets/readme/calendar.png" alt="Content calendar: holiday underlay and scheduling" width="100%"> |
 
-<img src="assets/readme/features.svg" alt="Easel-dsh core capabilities: one creation flow, local content assets, pluggable models" width="100%">
+### 03 Create · Skill library + conversation log
 
-## Interface tour
+Projects, breakdowns, media, and AI skills live in the same project. 120+ skills are layered by pipeline stage; the agent reads topics, updates status, and drafts in conversation — swap the model, keep the context.
 
-| Hotspot radar | Topic board |
+| Skill library | Real AI round |
 |---|---|
-| <img src="assets/readme/radar.png" alt="Hotspot radar: cross-platform trending aggregation" width="100%"> | <img src="assets/readme/topics.png" alt="Topic board: kanban with persona ownership" width="100%"> |
-| **Content calendar** | **Persona** |
-| <img src="assets/readme/calendar.png" alt="Content calendar: holiday underlay and scheduling" width="100%"> | <img src="assets/readme/persona.png" alt="Persona: six-dimension profile" width="100%"> |
-| **Skill library** | **Publishing** |
-| <img src="assets/readme/skills.png" alt="Skill library: 120 skills layered by pipeline stage" width="100%"> | <img src="assets/readme/publish.png" alt="Publishing hub: master copy rewrite and per-account distribution" width="100%"> |
+| <img src="assets/readme/skills.png" alt="Skill library: 120 skills layered by pipeline stage" width="100%"> | <img src="assets/readme/agent-chat.png" alt="Conversation log: the agent reads and updates the topic board" width="100%"> |
+
+### 04 Publish · Publishing hub
+
+Rewrite the master copy once, adapt it to each platform's rules, and keep account status, publishing outlets, and schedules in one place. Check who is logged in before you publish.
+
+<img src="assets/readme/publish.png" alt="Publishing hub: master copy rewrite, platform rules, and per-account distribution" width="100%">
+
+### 05 Review · Performance data
+
+Followers, likes, and following return to one timeline; multi-window growth and the latest posts sit together. Take the best-performing hook back into the next round of topics.
+
+<img src="assets/readme/review-data.jpg" alt="Performance data: followers, likes, following, and multi-window growth" width="100%">
+
+### More · Persona, content library, breakdown
+
+Outside the main loop, but always within reach. Personas give every topic a voice, the content library files outputs and media by project, and Breakdown turns a reference link into a reusable structure.
+
+| Persona | Content library | Breakdown |
+|---|---|---|
+| <img src="assets/readme/persona.png" alt="Persona: six-dimension profile" width="100%"> | <img src="assets/readme/content-library.png" alt="Content library: outputs and media filed by project" width="100%"> | <img src="assets/readme/breakdown.png" alt="Breakdown: paste a reference link and extract hooks and structure" width="100%"> |
 
 ## Live demo
 
@@ -44,7 +68,7 @@ Easel-dsh is a desktop social-media operations workbench built on [DeepSeek Harn
 |---|---|
 | <img src="assets/readme/easel-demo-tour.gif" alt="Product tour: workbench, hotspot radar, topic board, content calendar, persona" width="100%"> | <img src="assets/readme/easel-demo-agent.gif" alt="Real AI round: conversation drives the agent to read and update the topic board" width="100%"> |
 
-The demo GIFs were recorded on an isolated instance: real server, real model rounds (the agent genuinely called the topic-board skills), played back at 2-4x speed.
+The demo GIFs were recorded on an isolated instance: real server, real model rounds (the agent genuinely called the topic-board skills), played back at 2-4x speed. Screenshots come from the same isolated demo environment and contain no real account data.
 
 ## Quick start
 
