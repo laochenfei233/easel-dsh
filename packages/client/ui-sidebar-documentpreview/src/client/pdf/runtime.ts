@@ -1,5 +1,7 @@
 /** One real module Worker and PDF.js loading task per mounted binary document. */
-import { getDocument, PDFWorker } from 'pdfjs-dist'
+// PDF.js 6's default build requires Map.prototype.getOrInsertComputed (Chromium 140+).
+// The legacy build carries the polyfills that system WebView2 and WKWebView engines still need.
+import { getDocument, PDFWorker } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { createPdfBinaryDataFactory, workerSource } from './assets.ts'
 import type { PdfSession } from './document.ts'
 import { PdfWorkerFailure } from './errors.ts'

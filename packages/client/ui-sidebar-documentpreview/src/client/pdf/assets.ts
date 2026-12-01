@@ -1,5 +1,6 @@
 /** Build-owned, same-version PDF.js resources; all binary assets are decoded locally. */
-import workerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw'
+// The compatibility build matching runtime.ts's engine; its worker polyfills the APIs older webviews lack.
+import workerSource from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?raw'
 
 export { workerSource }
 
