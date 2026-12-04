@@ -20,7 +20,8 @@ commits: 441afa3dc7..
 ### S2.1 打包：runtime/python（bundle-runtime）
 
 - `runtime-inputs.json` 新增 `python` 段：源 `https://github.com/astral-sh/python-build-standalone/releases/download/20261201/`，cpython **3.12.16** `install_only.tar.gz` 五目标（windows-amd64/darwin-arm64/darwin-amd64/linux-amd64/linux-arm64），pin `tarSha256`（取自同 release `SHA256SUMS` 官方清单，staging 下载清单再比对，防 CDN 漂移）。
-- `bundle-runtime.mjs` 新增 `stagePython()`：下载 → 官方清单比对 → 解包 `install_only`（产出 `python/` 根）→ 用 staged 解释器 `python -m pip install playwright requests biliup`（构建期网络）→ `VERSION` 为 `{"python":"3.12.16","packages":["playwright","requests","biliup"]}`。校验：VERSION 比对 + 解释器可执行（`--version`）+ `pip freeze` 含三包。不含浏览器（`playwright install` 不跑）。
+- `bundle-runtime.mjs` 新增 `stagePython()`：下载 → 官方清单比对 → 解包 `install_only`（产出 `python/` 根）→ 用 staged 解释器 `python -m pip install playwright requests`（构建期网络）→ `VERSION` 为 `{"python":"3.12.16","packages":{"playwright":"1.65.3","requests":"2.34.2"}}`。校验：VERSION 比对 + 解释器可执行 + `pip freeze` 与 pin 一致。不含浏览器（`playwright install` 不跑）。
+- **biliup 撤出打包范围（上游发行现实）**：PyPI `biliup` 自 1.x 起是 Rust 实现（sdist = Rust workspace，无 Python CLI、无 console script）；经典 `biliup -u cookie upload` CLI 已不在 PyPI 发行。B站上传维持「用户自装 biliup + PATH 继承」现状；未来路径 = 迁移 biliupR 多平台二进制（独立特性）或上游恢复 CLI 发行。
 - PATH/体积：install_only 解包约 90-130MB；不含浏览器。已 staged 复用 + 校验，`--only python` 可单步。
 
 ### S2.2 壳接线（setup.rs / dsh_runner.rs）
@@ -47,7 +48,7 @@ commits: 441afa3dc7..
 
 ## [S3] Scope
 
-- In scope：runtime/python 五目标打包与 pin；stagePython + pip 预装；壳 env/PATH 接线；browser_overrides 共享助手与五处 `_launch` 合并；测试；重打 alpha.4。
+- In scope：runtime/python 五目标打包与 pin；stagePython + pip 预装（playwright/requests）；壳 env/PATH 接线；browser_overrides 共享助手与八处 `_launch` 合并；测试；重打 alpha.4。biliup 撤出（见 S2.1），B站上传保持用户自装。
 - Out of scope：chromium 内嵌；国产浏览器自动探测；`settings.python` 设置 UI 变化；python 版本升级策略。
 
 ## Tasks

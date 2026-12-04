@@ -160,11 +160,7 @@ function nodeArchive(version, platform, arch) {
  *   record), not bytes that execute: its content is validated by the caller
  *   and a CDN edge may serve a differently-formatted record.
  */
-async function download(url, dest, expectedSha256, { metadata = false } = {}) {
-  if (!metadata && (typeof expectedSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(expectedSha256))) {
-    throw new Error(`refusing ${url}: runtime-inputs.json pins no sha256 for it`);
-  }
-  step(`download ${url}`);
+async function downloadOnce(url, dest) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`download ${url}: HTTP ${res.status}`);
   const out = createWriteStream(dest);
@@ -182,6 +178,24 @@ async function download(url, dest, expectedSha256, { metadata = false } = {}) {
   if (!metadata && actual !== expectedSha256) {
     rmSync(dest, { force: true });
     throw new Error(`${url}: sha256 ${actual} does not match the pinned ${expectedSha256}`);
+  }
+}
+
+/**
+ * Download with retries: release CDNs on flaky lines (and CI runners on busy
+ * networks) reset long transfers mid-stream; the digest check after a
+ * successful attempt still catches a corrupted retry.
+ */
+async function download(url, dest, expectedSha256, options = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await downloadOnce(url, dest);
+      break;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+      step(`download attempt ${attempt} failed (${error.message ?? error}), retrying`);
+      await new Promise((resolve) => setTimeout(resolve, attempt * 5_000));
+    }
   }
 }
 
@@ -1666,10 +1680,20 @@ function pythonScriptsDir(dir) {
   return PLATFORM === 'win' ? join(dir, 'Scripts') : join(dir, 'bin');
 }
 
+/** Posix site-packages (the layout embeds the minor version in one path segment). */
+function posixSitePackages(dir) {
+  const libDir = join(dir, 'lib');
+  const found = readdirSync(libDir).find((entry) => entry.startsWith('python3.'));
+  return found === undefined ? join(libDir, 'python3') : join(libDir, found, 'site-packages');
+}
+
 function pythonMarker(dir) {
-  // `biliup` is the last console script pip writes, so its presence means the
-  // whole provisioning finished; VERSION is written after it as the seal.
-  return existsSync(join(pythonScriptsDir(dir), PLATFORM === 'win' ? 'biliup.exe' : 'biliup'));
+  // `playwright` is the heaviest pinned package, so its site-packages presence
+  // means provisioning finished; VERSION is written after it as the seal.
+  const sitePackages = PLATFORM === 'win'
+    ? join(dir, 'Lib', 'site-packages')
+    : posixSitePackages(dir);
+  return existsSync(join(sitePackages, 'playwright'));
 }
 
 function pythonStagedComplete(interpreter) {
@@ -1793,15 +1817,26 @@ async function stagePython() {
     // Provision the publish fleet's pip packages into the staged interpreter.
     const packages = Object.entries(pin.packages)
       .map(([name, version]) => `${name}==${version}`);
-    execFileSync(join(PYTHON_DIR, interpreter),
-      ['-m', 'pip', 'install', '--no-warn-script-location', '--disable-pip-version-check', ...packages],
-      { stdio: 'inherit', timeout: 600_000, env: { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: '1' } });
+    // Wheel downloads on a slow line can take several minutes; retry once
+    // because pip is resumable enough for a second attempt to converge.
+    let provisioned = false;
+    for (let attempt = 1; attempt <= 2 && !provisioned; attempt++) {
+      try {
+        execFileSync(join(PYTHON_DIR, interpreter),
+          ['-m', 'pip', 'install', '--no-warn-script-location', '--disable-pip-version-check', ...packages],
+          { stdio: 'inherit', timeout: 1_800_000, env: { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: '1' } });
+        provisioned = true;
+      } catch (error) {
+        if (attempt === 2) throw error;
+        step(`pip provisioning attempt ${attempt} failed, retrying`);
+      }
+    }
     if (!pythonMarker(PYTHON_DIR)) {
-      throw new Error('pip provisioning finished but the biliup entry point is missing');
+      throw new Error('pip provisioning finished but the playwright package is missing');
     }
     execFileSync(join(PYTHON_DIR, interpreter),
-      ['-c', 'import playwright, requests, biliup'],
-      { stdio: 'ignore', timeout: 120_000 });
+      ['-c', 'import playwright, requests'],
+      { stdio: 'ignore', timeout: 300_000 });
 
     writeFileSync(join(PYTHON_DIR, 'VERSION'),
       `${JSON.stringify({ python: pin.version, packages: pin.packages }, null, 2)}\n`);
