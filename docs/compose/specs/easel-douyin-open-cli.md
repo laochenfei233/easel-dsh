@@ -6,6 +6,7 @@ branch: feat/easel-douyin-open-cli
 commits: 9a77b04f73..
 ---
 
+
 # 抖音开放 CLI（douyin-open-cli）接入与优先
 
 ## Report
@@ -19,14 +20,14 @@ commits: 9a77b04f73..
 ### S2.1 打包与 pin（apps/desktop-tauri）
 
 - `runtime-inputs.json` 新增 `douyin` 段：`version: "1.0.1"`、`baseUrl: https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/`、`files.<target>` 四目标（darwin-amd64/darwin-arm64/linux-amd64/linux-arm64），每目标 pin `tar` 文件名 + `tarSha256`（源 `SHA256SUMS-1.0.1` 实测）+ 解包后 `cliSha256`；skill 树内容四目标一致，pin 一次 `skillTreeSha256`。缺 pin 的下载直接拒绝（沿用 `download` 既有行为）。
-- `bundle-runtime.mjs` 新增 `writeDouyinTree`/`stageDouyin`/`verifyStagedDouyin`，镜像 libtv：scratch 下载 tarball → sha256 对 pin → 解包校验内部布局（根目录单二进制 + `skills/douyin-open-cli/`）→ `cliSha256`/`skillTreeSha256` 核验 → 全通过才替换 staged 树；`runtime/douyin/{bin/douyin-open-cli, skills/douyin-open-cli/**, VERSION}`，`VERSION` 为 `{"douyin-open-cli":"1.0.1"}`；manifest 记录 douyin 段。已 staged 复用 + 校验，支持 `--only douyin`。
+- `bundle-runtime.mjs` 新增 `writeDouyinTree`/`stageDouyin`/`verifyStagedDouyin`，镜像 libtv：scratch 下载 tarball → sha256 对 pin → 解包校验内部布局（根目录单二进制 + `skills/douyin-open-cli/`）→ `cliSha256`/`skillTreeSha256` 核验 → 全通过才替换 staged 树；`runtime/douyin/{bin/douyin-open-cli, skills/douyin-open-cli/**, VERSION}`，`VERSION` 为 `{"douyin":"1.0.1"}`（键名随段名，与 dreamina/libtv 惯例一致）；manifest 记录 douyin 段。已 staged 复用 + 校验，支持 `--only douyin`。
 - 不打包 windows 目标：本轮 Windows 保持 Playwright 现行路径（CLI 的 windows zip 资产存在但不用）。
 - 已知边界：CLI 自带 24h 版本检测与 `self update`；bundled 二进制位于只读资源目录，self update 失败为良性（PATH 语义下用户自装优先于 bundled，见 S2.2），spec 不做额外抑制。
 
 ### S2.2 桌面壳接线（setup.rs / dsh_runner.rs）
 
 - `setup.rs` 新增 `runtime_douyin_dir`（resource `runtime/douyin` + marker 探测）、`douyin_bin_dir`、dev 覆盖 `EASEL_DOUYIN_DIR`，模式与 dreamina/libtv 同构。
-- `setup.rs` 新增 `ensure_douyin_skills_at`：往 profile patch 写 insert 行，id `easel-douyin-skills`，`providerName: douyin-open-cli`，`includeDefaultRoots: false`，`bundledSkillDir: <runtime/douyin/skills>`（官方 skill 原样进会话，不自维护内容）；insert-if-absent，用户改过的行不覆盖。
+- `setup.rs` 新增 `ensure_douyin_skills_at`：往 profile patch 写 insert 行，id `easel-douyin-skills`，`providerName: douyin`（随树名，与 dreamina/libtv 行一致），`includeDefaultRoots: false`，`bundledSkillDir: <runtime/douyin/skills>`（官方 skill 原样进会话，不自维护内容）；insert-if-absent，用户改过的行不覆盖。
 - `dsh_runner.rs` spawn PATH 在 libtv bin 之后追加 douyin bin：顺序「继承 PATH → env tools → dreamina → libtv → douyin」，用户自装（`~/.local/bin`）优先、bundled 兜底，与官方 skill「解析已安装命令的实际路径」约定一致。
 
 ### S2.3 runner CLI 优先（dsh-plugin-easel）
@@ -37,8 +38,8 @@ commits: 9a77b04f73..
   - `loginBegin()`（`auth login --begin` → `data.qr_image_path` + `retry_after_seconds`）、`loginComplete()`（`auth login --complete`）、`authStatus()`、`userProfile()`、`videoUpload()`（`video upload --file --yes`）、`videoPublish()`（`video publish --video-id --title --yes`）。
 - 凭据隔离：每账号独立 `<dataRoot>/douyin-cli-auth/<accountId>/`，支撑多账号（同平台多号先例），登录与发布用同一账号的目录。
 - 登录（`apiLoginStart` douyin 分支）：非 win32 且 CLI 可解析 → CLI 路径：marker `starting` → `loginBegin` → 拷 `qr_image_path` PNG 到 `outputs/_login/<accountId>.png` → marker `qr_ready`（extra 存 `retryAfterMs`）；`loginBegin` 失败或 CLI 缺失 → 落回现有 Playwright qr 登录（分发期回退）。登录成功后账号记录持久化 `loginKind: 'douyin-cli'`。
-- 登录轮询（`apiLoginStatus`）：CLI 账号处于 `qr_ready` 时按节流（marker extra 的 `retryAfterMs`）调 `loginComplete`；pending 保持，成功 → marker `success`，失败/过期 → `error`。前端零改动（状态文件/QR PNG 协议原样）。
-- 发布（`apiPublish` douyin 分支）：非 win32 且 CLI 可解析且账号 `loginKind === 'douyin-cli'` → `runDouyinCliPublishBg`：写 `_publish/<accountId>.json` `starting` → `videoUpload` → `videoPublish`（文案组装与 `douyin_publish.py` 现行为一致）→ `success`（含作品 ID/链接）或 `error`。浏览器账号（老账号）与 Windows 保持 Playwright。**安全规则：CLI 写操作（upload/publish）一旦发出，不得再回退 Playwright**（防重复投稿）；回退只允许发生在分发期判定（CLI 缺失/账号非 CLI）。
+- 登录轮询（`apiLoginStatus`）：CLI 账号处于 `qr_ready` 时按节流（marker extra 的 `cliRetryAfterMs`）调 `loginComplete`；pending 保持，成功 → marker `success` 并把 `loginKind: 'douyin-cli'` 落进账号注册表，失败/过期 → `error`。登录整体窗口 240s（与 Python runner `--timeout 240` 同秒数），超窗不再打 complete 直接翻过期。前端零改动（状态文件/QR PNG 协议原样）。
+- 发布（`apiPublish` douyin 分支）：非 win32 且 CLI 可解析且账号 `loginKind === 'douyin-cli'` → `runDouyinCliPublishBg`：**先跑与 Python runner 同源的出站内容安全闸门**（`content_guard.py scan --file`，文案经临时文件不进 argv；BLOCK 命中退出 7；fail-closed，闸门跑不起来也不发）→ 写 `_publish/<accountId>.json` `starting` → `videoUpload` → `videoPublish`（文案组装与 `douyin_publish.py` 现行为一致：话题按 ASCII 逗号切分、标题独立、话题进简介 `#` 前缀）→ `success`（含作品 ID/链接）或 `error`。浏览器账号（老账号）与 Windows 保持 Playwright。**安全规则：CLI 写操作（upload/publish）一旦发出，不得再回退 Playwright**（防重复投稿）；回退只允许发生在分发期判定（CLI 缺失/账号非 CLI）。
 - whoami：CLI 账号 → `userProfile`/`authStatus` 组装现有响应字段；其余不变。
 - Linux arm64 注意：官方 PC 设备 SDK 暂不支持 arm64 Linux，`loginBegin` 会失败 → 走 Playwright 兜底（分发期回退已覆盖），不做特殊分支。
 
@@ -65,6 +66,6 @@ commits: 9a77b04f73..
 - [ ] `runtime-inputs.json` 含 douyin 四目标 pin，tarSha256 与官方 SHA256SUMS-1.0.1 一致；bundle-runtime 校验函数拒绝缺失 pin 与哈希不符的下载。
 - [ ] `bundle-runtime.mjs` douyin 步骤能在开发机完成 scratch 下载→校验→staged 树产出（VERSION/bin/skills 结构正确）。
 - [ ] setup.rs 测试断言 `easel-douyin-skills` insert 行写入且幂等（不覆盖用户改动）；dsh_runner.rs PATH 末尾含 douyin bin 目录。
-- [ ] dsh-plugin-easel 单测覆盖：CLI 账号登录 begin→qr_ready→complete 成功/失败；发布 CLI 链 upload→publish→success/error 终态写状态文件；CLI 缺失或浏览器账号仍走 Python runner；win32 恒不选 CLI。
+- [ ] dsh-plugin-easel 单测覆盖：CLI 账号登录 begin→qr_ready→complete 成功/失败；发布 CLI 链 upload→publish→success/error 终态写状态文件；内容安全闸 BLOCK 命中在 upload 前拦下（无 upload 调用）；CLI 缺失或浏览器账号仍走 Python runner；win32 恒不选 CLI。
 - [ ] 前端协议不变：`_login/_publish` 状态文件形状、QR PNG 路径、排期回流字段与现行为一致（现有测试全绿）。
 - [ ] Windows 行为零变化：douyin 分支在 win32 下命令构造与改造前一致。

@@ -86,8 +86,9 @@ test('findCliValue searches nested envelopes and skips empty hits', () => {
 
 test('publish text mirrors the browser composition: title, body, #topics', () => {
   assert.equal(douyinPublishText('标题', '', ''), '标题')
-  assert.equal(douyinPublishText('标题', '正文', '#测试, 话题'), '标题\n正文 #测试 #话题')
-  assert.equal(douyinPublishText('标题', '', 'a b，##c'), '标题\n#a #b #c')
+  // 与 douyin_publish.py 同口径：只按 ASCII 逗号切分，空格/中文逗号内聚为一个话题。
+  assert.equal(douyinPublishText('标题', '正文', '#测试,话题'), '标题\n正文 #测试 #话题')
+  assert.equal(douyinPublishText('标题', '', 'a b，##c'), '标题\n#a b，##c')
 })
 
 test('auth dirs are isolated per account under the profile root', () => {
@@ -132,7 +133,7 @@ if (args[0] === 'auth' && args[1] === 'login' && args.includes('--begin')) {
   }
 } else if (args[0] === 'auth' && args[1] === 'status') {
   const counter = JSON.parse(fs.readFileSync(path.join(state, 'complete.json'), 'utf8'))
-  say({ ok: true, data: { logged_in: counter.remaining <= 0 } })
+  say({ ok: true, data: { logged_in: mode !== 'fail-login' && counter.remaining <= 0 } })
 } else if (args[0] === 'user' && args[1] === 'profile') {
   say({ ok: true, data: { user_info: { nickname: 'CLI号', avatar: 'http://example/avatar.png' } } })
 } else if (args[0] === 'video' && args[1] === 'upload') {
@@ -161,6 +162,13 @@ const fakeCliState = root => {
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'complete.json'), JSON.stringify({ remaining: 0 }), 'utf8')
   return dir
+}
+
+/** 假 content_guard：退出码走 FAKE_GUARD_CODE（0 = 通过，7 = BLOCK 命中）。 */
+function installGuard(root) {
+  const dir = join(root, 'skills', 'shared', 'scripts')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'content_guard.py'), 'process.exit(Number(process.env.FAKE_GUARD_CODE) || 0)\n', 'utf8')
 }
 
 test('CLI login flows begin → pending → success and persists loginKind', { skip: process.platform === 'win32' }, async () => {
@@ -192,6 +200,31 @@ test('CLI login flows begin → pending → success and persists loginKind', { s
   }
 })
 
+test('a CLI login whose status never turns logged_in ends in the error state', { skip: process.platform === 'win32' }, async () => {
+  const root = tmpRoot()
+  const savedPath = process.env.PATH
+  const savedMode = process.env.FAKE_DOUYIN_CLI_MODE
+  try {
+    installFakeCli(root)
+    const state = fakeCliState(root)
+    process.env.FAKE_DOUYIN_CLI_MODE = 'fail-login'
+    writeFileSync(join(root, 'outputs', '_accounts.json'),
+      JSON.stringify({ version: 1, accounts: [account({ id: 'douyin-cli2' })] }), 'utf8')
+
+    const started = await call(root, 'POST', 'login/douyin', { account: 'douyin-cli2', mode: 'qr' })
+    assert.equal(started.json.state, 'qr_ready')
+    const marker = () => JSON.parse(readFileSync(join(root, 'outputs', '_login', 'douyin-cli2.json'), 'utf8'))
+    const failed = await waitFor(() => marker().state === 'error' ? marker() : undefined, 'login error')
+    assert.match(failed.message, /扫码|登录/)
+    assert.equal(JSON.parse(readFileSync(join(root, 'outputs', '_accounts.json'), 'utf8')).accounts[0].loginKind, undefined)
+    assert.ok(state)
+  } finally {
+    process.env.PATH = savedPath
+    process.env.FAKE_DOUYIN_CLI_MODE = savedMode
+    cleanup(root)
+  }
+})
+
 test('whoami for a CLI account answers from the CLI and rewrites the marker', { skip: process.platform === 'win32' }, async () => {
   const root = tmpRoot()
   const savedPath = process.env.PATH
@@ -218,6 +251,7 @@ test('CLI publish runs upload → publish and writes success plus schedule', { s
   try {
     const cli = installFakeCli(root)
     const state = fakeCliState(root)
+    installGuard(root)
     writeFileSync(join(root, 'outputs', '_accounts.json'),
       JSON.stringify({ version: 1, accounts: [account({ loginKind: 'douyin-cli' })] }), 'utf8')
     writeFileSync(join(root, 'outputs', 'clip.mp4'), Buffer.from([0x00, 0x00, 0x00, 0x18]))
@@ -242,6 +276,35 @@ test('CLI publish runs upload → publish and writes success plus schedule', { s
   }
 })
 
+test('a BLOCK content guard verdict stops the CLI publish before any upload', { skip: process.platform === 'win32' }, async () => {
+  const root = tmpRoot()
+  const savedPath = process.env.PATH
+  const savedGuard = process.env.FAKE_GUARD_CODE
+  try {
+    const cli = installFakeCli(root)
+    const state = fakeCliState(root)
+    installGuard(root)
+    process.env.FAKE_GUARD_CODE = '7'
+    writeFileSync(join(root, 'outputs', '_accounts.json'),
+      JSON.stringify({ version: 1, accounts: [account({ loginKind: 'douyin-cli' })] }), 'utf8')
+    writeFileSync(join(root, 'outputs', 'clip.mp4'), Buffer.from([0x00]))
+
+    const started = await call(root, 'POST', 'publish/douyin', {
+      account: 'douyin-x1', title: '含密标题', body: '正文', media: ['clip.mp4'],
+    })
+    assert.equal(started.json.async, true)
+    const status = await waitForState(join(root, 'outputs', '_publish', 'douyin-x1.json'))
+    assert.equal(status.state, 'error')
+    assert.match(status.message, /出站安全检查/)
+    assert.throws(() => readFileSync(join(state, 'calls.log'), 'utf8'), 'upload must not run past the guard')
+    assert.throws(() => readFileSync(join(root, 'outputs', '_schedule.json'), 'utf8'))
+  } finally {
+    process.env.PATH = savedPath
+    process.env.FAKE_GUARD_CODE = savedGuard
+    cleanup(root)
+  }
+})
+
 test('a failed CLI upload records the error and never reaches publish', { skip: process.platform === 'win32' }, async () => {
   const root = tmpRoot()
   const savedPath = process.env.PATH
@@ -249,6 +312,7 @@ test('a failed CLI upload records the error and never reaches publish', { skip: 
   try {
     const cli = installFakeCli(root)
     const state = fakeCliState(root)
+    installGuard(root)
     process.env.FAKE_DOUYIN_CLI_MODE = 'fail-upload'
     writeFileSync(join(root, 'outputs', 'clip.mp4'), Buffer.from([0x00]))
 
@@ -271,6 +335,7 @@ test('a failed CLI publish after a successful upload never schedules a rerun', {
   try {
     const cli = installFakeCli(root)
     const state = fakeCliState(root)
+    installGuard(root)
     process.env.FAKE_DOUYIN_CLI_MODE = 'fail-publish'
     writeFileSync(join(root, 'outputs', 'clip.mp4'), Buffer.from([0x00]))
 

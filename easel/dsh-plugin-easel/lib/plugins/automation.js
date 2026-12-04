@@ -463,7 +463,7 @@ async function douyinCliLoginStart(settings, account, cli) {
   }
   const message = '请用抖音「扫一扫」扫码登录'
   await writeLoginMarker(settings, account.id, 'qr_ready', message, {
-    cliLogin: true, cliRetryAfterMs: begin.retryAfterSeconds * 1000, cliLastCompleteAt: Date.now(),
+    cliLogin: true, cliRetryAfterMs: begin.retryAfterSeconds * 1000, cliLastCompleteAt: Date.now(), cliStartedAt: Date.now(),
   })
   return { state: 'qr_ready', message, qr: `_login/${account.id}.png`, qrTs: Math.floor(Date.now() / 1000) }
 }
@@ -482,11 +482,17 @@ async function douyinCliLoginTick(settings, account) {
   const retryAfterMs = Number(raw.cliRetryAfterMs) || 3000
   const last = Number(raw.cliLastCompleteAt) || 0
   if (Date.now() - last < retryAfterMs) return false
-  // 先写时间戳再轮询：并发的多个 status 轮询只有一个真正打 complete。
+  const startedAt = Number(raw.cliStartedAt) || 0
+  if (startedAt > 0 && Date.now() - startedAt > CLI_LOGIN_WINDOW_MS) {
+    await writeLoginMarker(settings, account.id, 'error', '二维码已过期，请重新发起登录', { cliLogin: true })
+    return true
+  }
+  // 先写时间戳再轮询：大幅降低并发 status 轮询重复打 complete 的概率（无锁，偶发重复无害——complete 幂等）。
   await writeJsonFile(markerPath, { ...raw, cliLastCompleteAt: Date.now(), ts: Math.floor(Date.now() / 1000) })
   const env = await cliLoginEnv(settings, account)
   const r = await runCli(cli, ['auth', 'login', '--complete'], { cwd: settings.projectRoot, env, timeout: 60_000 })
   await appendLoginLog(settings, account.id, [cli, 'auth', 'login', '--complete'], r)
+  // 宽松匹配 pending（CLI 信封形状未锁定，误判只延一轮）；成功判定由下面的 auth status 权威把守。
   if (/"pending"/.test(r.stdout)) return false
   const status = await runCli(cli, ['auth', 'status'], { cwd: settings.projectRoot, env, timeout: 30_000 })
   await appendLoginLog(settings, account.id, [cli, 'auth', 'status'], status)
@@ -560,6 +566,8 @@ async function apiLoginStatus(c) {
 }
 
 const LOGIN_WAIT_STATES = new Set(['window_login', 'qr_ready', 'success', 'error', 'expired'])
+// CLI 扫码登录的整体窗口：与 Python runner 的 --timeout 240 同秒数，超窗不再打 complete。
+const CLI_LOGIN_WINDOW_MS = 240_000
 const sleep = ms => new Promise(resolve => { setTimeout(resolve, ms) })
 
 /** 登录目标账号解析：显式 account id → 必须存在；否则平台默认账号；一个都没有 → 现场建号。 */
@@ -720,8 +728,13 @@ async function apiWhoami(c) {
     if (data === null) return { json: { loggedIn: await accountLoggedIn(c.settings, account, cfg), name: '', avatar: '' } }
     whoamiCache.set(account.id, { at: Date.now(), data })
     if (data.loggedIn) {
-      await writeLoginMarker(c.settings, account.id, 'success', data.name || '')
-    } else {
+      // 覆写状态但保留标记里的直启 port/pid：CLI 账号也可能开过直启窗口，宿主重启后靠它恢复附身。
+      const prev = await readJsonFile(join(c.settings.projectRoot, 'outputs', '_login', `${account.id}.json`), null)
+      const port = prev !== null && typeof prev === 'object' ? Number(prev.port) : NaN
+      const extras = Number.isInteger(port) && port > 0 ? { port, pid: Number(prev.pid) || 0 } : {}
+      await writeLoginMarker(c.settings, account.id, 'success', data.name || '', extras)
+    } else if (await accountCdpEndpoint(c.settings, account) === '') {
+      // 未登录且直启窗口不在 → 清标记；窗口还开着时不动它（window-open + port/pid 是恢复权威）。
       try { await unlink(join(c.settings.projectRoot, 'outputs', '_login', `${account.id}.json`)) } catch { /* 不在 */ }
     }
     return { json: data }
@@ -1096,8 +1109,20 @@ export async function runPublishBg(settings, key, cmd, title, body, cfg, codeFil
   if (ok) await recordPublishedSchedule(settings, title, cfg.name, body, account)
 }
 
-/** 抖音开放 CLI 异步发布：upload → publish；写操作一旦发出绝不回退浏览器重发（防重复投稿）。 */
+/** 抖音开放 CLI 异步发布：出站安全闸 → upload → publish；写操作一旦发出绝不回退浏览器重发（防重复投稿）。 */
 export async function runDouyinCliPublishBg(settings, account, cli, videoPath, text, title, body, cfg) {
+  // 出站内容安全闸门与 Python runner 同源（content_guard scan，BLOCK 命中退出 7）；
+  // fail-closed：闸门本身跑不起来也不发。文案经临时文件传递，不进 argv。
+  const guardFile = join(settings.projectRoot, 'outputs', '_publish', `${account.id}.guard.txt`)
+  await mkdir(dirname(guardFile), { recursive: true })
+  await writeFile(guardFile, text, 'utf8')
+  const guard = await runCapture([settings.python, join(SHARED_SCRIPTS(settings), 'content_guard.py'), 'scan', '--file', guardFile], { cwd: settings.projectRoot, env: await runnerEnv(settings), timeout: 60_000 })
+  try { await unlink(guardFile) } catch { /* 不在 */ }
+  if (guard.code !== 0) {
+    const reason = guard.code === 7 ? '内容未通过出站安全检查' : '安全检查未能执行（已阻止发布）'
+    await writePublishStatus(settings, account.id, 'error', `${reason}：${cliTail(guard)}`)
+    return
+  }
   const env = await cliLoginEnv(settings, account)
   const upload = await runCli(cli, videoUploadArgs(videoPath), { cwd: settings.projectRoot, env, timeout: 900_000 })
   await appendPublishLog(settings, account.id, '(cli upload)', [cli, ...videoUploadArgs(videoPath)], upload)

@@ -169,15 +169,15 @@ export function parsePublishItemId(stdout) {
 }
 
 /**
- * 投稿文案组装（与 douyin_publish.py 同规：标题独立，话题写进简介正文，
- * `#` 自动联想）：CLI 只有一个 text 字段，标题与简介用换行拼合。
+ * 投稿文案组装（与 douyin_publish.py 同规：话题按 ASCII 逗号切分，标题独立，
+ * 话题写进简介正文 `#` 自动联想）：CLI 只有一个 text 字段，标题与简介用换行拼合。
  * @param {string} title 标题
  * @param {string} body 简介
- * @param {string} tags 话题（逗号/空白分隔，# 前缀可选）
+ * @param {string} tags 话题（ASCII 逗号分隔，# 前缀可选）
  * @returns {string} 最终 text
  */
 export function douyinPublishText(title, body, tags) {
-  const topics = String(tags).split(/[,，\s]+/).map(tag => tag.replace(/^#+/, '').trim()).filter(Boolean)
+  const topics = String(tags).split(',').map(tag => tag.trim().replace(/^#+/, '')).filter(Boolean)
   let desc = String(body).trim()
   if (topics.length > 0) desc = `${desc} ${topics.map(tag => `#${tag}`).join(' ')}`.trim()
   return [String(title).trim(), desc].filter(part => part !== '').join('\n')

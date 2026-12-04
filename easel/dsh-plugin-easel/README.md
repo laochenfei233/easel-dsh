@@ -159,6 +159,14 @@ dsh 的 `remote.schedule`，变更事件 `schedule/changed` 驱动刷新。cron 
 干净 profile 触发 IP 风控，无头容器登录受「设备超限」墙；Firefox 的调试端口是 WebDriver BiDi 不是
 CDP，直启器支持面锁定 Chromium 系。
 
+抖音例外（spec easel-douyin-open-cli）：macOS/Linux 上扫码登录优先走打包的官方 `douyin-open-cli`
+（无需浏览器，二维码复用同一 `_login/<id>.png` 协议），登录成功后账号记 `loginKind: 'douyin-cli'`，
+whoami/发布随之走 CLI（发布先过与 Python runner 同源的 `content_guard` 出站安全闸，再 upload →
+publish，写后绝不回退重发）；CLI 缺失、begin 失败（含 Linux arm64 设备 SDK 不支持）或 Windows 仍走
+原 Playwright 链路，浏览器登录的老账号行为不变。CLI 账号凭据按账号隔离在
+`~/.easel-browser-profiles/douyin-cli-auth/<id>/`（未加密 token，与浏览器 profile 同属不进备份的
+工作区外数据）。
+
 相关 API：`GET/POST /easel/api/accounts`、`PUT/DELETE /easel/api/accounts/:id`；login/logout/whoami/
 publish/analytics 均带 `account` 参数（缺省 = 默认账号）。agent 侧靠提示词名册（技能推送、发布预检、
 拆解选题自动注入），技能文档带 `--profile-dir` / `--cdp-endpoint` / `account` 参数说明。
