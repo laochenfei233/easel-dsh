@@ -27,6 +27,11 @@ function view(overrides: Partial<SchedulesSettingsSectionProps> = {}): Schedules
     useWorkspaces: unusedHook,
     useResource: unusedHook,
     useContextMenu: unusedHook,
+    useDocumentPortal: unusedHook,
+    useDocumentViewport: unusedHook,
+    useMediaQuery: unusedHook,
+    useMobile: unusedHook,
+    useTheme: unusedHook,
     t: makeTranslate(en),
     ...overrides,
   }

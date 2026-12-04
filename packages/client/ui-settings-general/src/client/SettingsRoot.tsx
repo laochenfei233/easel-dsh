@@ -17,6 +17,13 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import clsx from 'clsx'
 import {
   ConnectionIndicator, Tooltip, useModalLayer,
+  IconAgentPresetOutlineMedium, IconArchiveCheckOutlineMedium, IconArchiveOutlineMedium,
+  IconCloseOutlineRegular, IconDatabaseOutlineMedium, IconDataOutlineMedium,
+  IconInfoOutlineMedium, IconPersonalizationOutlineMedium, IconRemoteConnectionOutlineMedium, IconSendOutlineMedium,
+  IconSettingsOutlineMedium, IconUserOutlineMedium,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ConnectionIndicatorState } from '@deepseek-ai/dsh-client-ui-primitives/client'
+/* restored-import-block */
 import type { SettingsRootComponentProps, SettingsSectionRow } from './shell-contract.ts'
 import css from './SettingsRoot.module.css'
 import { DesktopUpdateIndicator } from './DesktopUpdateIndicator.tsx'

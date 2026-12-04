@@ -500,8 +500,10 @@ function mergeBundlePlugins(profile: Profile): { plugins: BundlePlugin[]; warnin
 
 /** Describe two layers that bind one name and reach different copies of the package; none when they agree. */
 function bundlePluginConflict(name: string, first: ProfileLayer, later: ProfileLayer): string[] {
+  // Cold path: its own listing cache keeps this description's two probes isolated from a resolution's cache.
+  const listings: DirectoryListings = new Map()
   const copy = (layer: ProfileLayer): string | undefined => {
-    const dir = packageDirFromAnchor(join(layer.packageDir, 'package.json'), name)
+    const dir = packageDirFromAnchor(join(layer.packageDir, 'package.json'), name, listings)
     return dir === undefined ? undefined : realModuleDirectory(dir)
   }
   const kept = copy(first)
