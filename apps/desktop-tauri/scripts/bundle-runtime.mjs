@@ -160,7 +160,7 @@ function nodeArchive(version, platform, arch) {
  *   record), not bytes that execute: its content is validated by the caller
  *   and a CDN edge may serve a differently-formatted record.
  */
-async function downloadOnce(url, dest) {
+async function downloadOnce(url, dest, expectedSha256, { metadata = false } = {}) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`download ${url}: HTTP ${res.status}`);
   const out = createWriteStream(dest);
@@ -189,7 +189,7 @@ async function downloadOnce(url, dest) {
 async function download(url, dest, expectedSha256, options = {}) {
   for (let attempt = 1; ; attempt++) {
     try {
-      await downloadOnce(url, dest);
+      await downloadOnce(url, dest, expectedSha256, options);
       break;
     } catch (error) {
       if (attempt >= 3) throw error;
