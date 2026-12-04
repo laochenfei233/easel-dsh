@@ -27,11 +27,11 @@ commits: d81dde4eb6..
 
 全部 `package.json` 版本冲突取上游 0.2.3-alpha.3 家族（沿用两轮拍板先例）。desktop-tauri 壳与 easel 插件是 Easel 专属文件：壳版本在打包任务中 bump 到 **0.2.3-alpha.4**（当前 0.2.3-alpha.3 已随 alpha.3 发布消耗，semver 升序），插件版本打包时另定。
 
-### S2.3 排除面（沿用 0.2.3-alpha.2 轮政策）
+### S2.3 排除面（alpha.2 轮政策 + 本轮修订）
 
-- `.github`：只保留 `desktop-release.yml`；上游 workflow 改动拒收（含新增文件）。
-- `apps/desktop` / `apps/desktop-host` / `apps/desktop-publisher` / `plugin-market-generator` 打包/发布/安装面冻结在合并前状态；上游新增文件删除；**rename 偷岛陷阱照上轮处置**——冻结面引用的老路径从 master 逐个恢复到传递闭合。
-- `scripts/` CI/发布 spec 与打包脚本取 ours。
+- `.github`：只保留 `desktop-release.yml`；上游 workflow 改动拒收（含新增文件，本轮拒收 `weighted-approval-machine.yml`）。
+- **`apps/desktop` 整面跟随上游（本轮政策转向）**：该面是上游 Electron 壳与其发布管线，不含任何 Easel 内容（零 EASEL-DIVERGENCE 标记，desktop-tauri 不引用它）；alpha.2 轮的「冻结 ours」留下的是陈旧上游 vintage + 本地路径恢复补丁，每轮同步都要付恢复-修复税，本轮废除该冻结、整面取 841f76d3c5（374 文件对齐，逐字节一致）。`desktop-host` / `desktop-publisher` 继续跟随上游。
+- `scripts/` CI/发布 spec 取 ours（2026-11-03 收敛决定延续）。
 - `apps/web` 本侧已删的 e2e/expected 保持删除，其余随上游。
 
 ### S2.4 Easel 特性保留清单（语义冲突裁决基准）
@@ -53,11 +53,11 @@ commits: d81dde4eb6..
 
 ## Tasks
 
-- [ ] T1: 上游对象入库（HTTP/1.1 重试或 tarball 合成父） (depends: none)
-- [ ] T2: merge + 机械冲突（S2.2/S2.3/S2.5） (depends: T1)
-- [ ] T3: 语义冲突并保（S2.4） + rename 偷岛恢复 (depends: T2)
-- [ ] T4: pnpm install 对账 + typecheck 驱动消费者适配 (depends: T3)
-- [ ] T5: 验证门：typecheck / build / easel 插件 node --test / 定向 vitest / doc-sync 基线对账 / Windows 车道 (depends: T4)
+- [x] T1: 上游对象入库（HTTP/1.1 增量 fetch 一次成功，窗口对象 missing=0） (depends: none)
+- [x] T2: merge 776d7db828（80 冲突全解） (depends: T1)
+- [x] T3: 语义冲突并保（S2.4） + apps/desktop 面政策转向 (depends: T2)
+- [x] T4: pnpm install 对账 + typecheck 五轮收敛 5/5（970a61160e） (depends: T3)
+- [ ] T5: 验证门：typecheck 5/5 ✓ / build 10/10 ✓ / easel 插件 379 ✓ / 定向 vitest 1155 ✓ / cua-windows 87 ✓ / doc-sync 基线对账（进行中） (depends: T4)
 - [ ] T6: 桌面壳版本 bump 0.2.3-alpha.4 + 独立复审 (depends: T5)
 - [ ] T7: 本地打包（build → bundle:runtime → tauri build 签名）+ dist 验证 (depends: T6)
 - [ ] T8: 合入 master + finalize spec (depends: T7)
