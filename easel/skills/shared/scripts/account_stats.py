@@ -690,7 +690,7 @@ def _scrape(platform: str, headed: bool, base: str | None, proxy: str | None,
                 kwargs = dict(headless=not headed, locale="zh-CN", args=LAUNCH_ARGS)
                 if proxy:
                     kwargs["proxy"] = {"server": proxy}
-                ctx, owned = p.chromium.launch_persistent_context(str(profile), **kwargs), True
+                ctx, owned = p.chromium.launch_persistent_context(str(profile), **kwargs, **browser_session.browser_overrides(p)), True
             page = browser_session.open_page(ctx, owned)
             try:
                 if platform == "xiaohongshu":

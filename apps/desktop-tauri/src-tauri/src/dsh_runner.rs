@@ -312,6 +312,9 @@ impl DshHandle {
         append_startup_log("spawn_child: libtv skills ready");
         crate::setup::ensure_douyin_skills(&app)?;
         append_startup_log("spawn_child: douyin skills ready");
+        if crate::setup::python_exe(&app).is_some() {
+            append_startup_log("spawn_child: bundled python ready");
+        }
         crate::setup::ensure_default_plugins(&app)?;
         append_startup_log("spawn_child: default plugins ready");
         let port = match select_port() {
@@ -392,6 +395,13 @@ impl DshHandle {
         if let Some(douyin_bin) = crate::setup::douyin_bin_dir(&app) {
             path_parts.push(douyin_bin.to_string_lossy().into_owned());
         }
+        // The bundled Python runtime ends the chain (interpreter root plus the
+        // pip console-scripts directory on Windows); the plugin's
+        // `settings.python` default chain prefers it through EASEL_PYTHON
+        // while a user-configured pythonExecutable keeps precedence.
+        for python_dir in crate::setup::python_bin_dirs(&app) {
+            path_parts.push(python_dir.to_string_lossy().into_owned());
+        }
         // join_paths uses the platform separator (";" on Windows, ":" on
         // POSIX); a literal ";" join breaks every PATH lookup in the dsh web
         // process on mac/linux (osascript/npx/git all spawn with ENOENT).
@@ -400,6 +410,9 @@ impl DshHandle {
         // EASEL-DIVERGENCE(easel-dsh-layout): point dsh at the installed data
         // home instead of relying on the ~/.easel default, which only stays
         // correct through the migration junction.
+        if let Some(python) = crate::setup::python_exe(&app) {
+            cmd.env("EASEL_PYTHON", &python);
+        }
         cmd.env("DSH_HOME", crate::setup::dsh_home());
         cmd.env("EASEL_HOME", crate::setup::easel_home());
         // Dev launches keep the legacy scratch paths; export a data root only

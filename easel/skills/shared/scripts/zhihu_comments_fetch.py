@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 import argparse, json, sys, time
+
+import browser_session  # noqa: E402  打包运行时无自带浏览器：launch 前并入系统浏览器覆盖
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -43,6 +45,7 @@ def fetch_comments(article_url: str, limit: int = 100):
             str(PROFILE_DIR),
             headless=True,
             args=["--no-sandbox", "--disable-blink-features=AutomationControlled"],
+            **browser_session.browser_overrides(p),
         )
         page = browser.new_page()
         page.on("response", on_response)

@@ -161,7 +161,7 @@ def _launch(p, headed: bool, base: str | None, proxy: str | None, profile_dir: s
     kwargs = dict(headless=not headed, locale="zh-CN", args=args)
     if proxy:
         kwargs["proxy"] = {"server": proxy}
-    return p.chromium.launch_persistent_context(str(profile), **kwargs)
+    return p.chromium.launch_persistent_context(str(profile), **kwargs, **browser_session.browser_overrides(p))
 
 
 def _wait_ready(page, timeout_ms: int = 15000) -> None:

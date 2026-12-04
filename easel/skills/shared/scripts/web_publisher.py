@@ -858,7 +858,8 @@ def _run_browser(a, headed: bool, do_publish: bool) -> int:
             profile.mkdir(parents=True, exist_ok=True)
             browser = p.chromium.launch_persistent_context(
                 str(profile), headless=not headed,
-                viewport={"width": 1440, "height": 900}, **_launch_kwargs(cfg, a.platform, headless=not headed))
+                viewport={"width": 1440, "height": 900}, **_launch_kwargs(cfg, a.platform, headless=not headed),
+                **browser_session.browser_overrides(p))
             owned = True
         page = browser_session.open_page(browser, owned)
         receipt = _observe_publish_receipt(page, a.platform) if a.platform in {"juejin", "twitter-x"} else None
@@ -1701,7 +1702,8 @@ def cmd_login_qr(a) -> int:
             else:
                 profile.mkdir(parents=True, exist_ok=True)
                 browser = p.chromium.launch_persistent_context(
-                    str(profile), headless=not window_mode, locale="zh-CN", **_launch_kwargs(cfg, a.platform, headless=not window_mode))
+                    str(profile), headless=not window_mode, locale="zh-CN", **_launch_kwargs(cfg, a.platform, headless=not window_mode),
+                    **browser_session.browser_overrides(p))
                 owned = True
             page = browser_session.open_page(browser, owned)
             if not cdp:
@@ -1969,7 +1971,8 @@ def cmd_whoami(a) -> int:
                 profile = _session_profile(a)
                 profile.mkdir(parents=True, exist_ok=True)
                 browser = p.chromium.launch_persistent_context(
-                    str(profile), headless=True, locale="zh-CN", **_launch_kwargs(cfg, a.platform, headless=True))
+                    str(profile), headless=True, locale="zh-CN", **_launch_kwargs(cfg, a.platform, headless=True),
+                    **browser_session.browser_overrides(p))
                 owned = True
             page = browser_session.open_page(browser, owned)
             try:

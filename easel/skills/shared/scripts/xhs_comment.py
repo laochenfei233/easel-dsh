@@ -284,7 +284,7 @@ def _launch(p, headed: bool, base: str | None, proxy: str | None, profile_dir: s
     else:
         # 显式直连：Chromium 级屏蔽系统/环境代理（开 VPN 也能用）——同抖音链兜底
         args.append("--no-proxy-server")
-    return p.chromium.launch_persistent_context(str(profile), **kwargs)
+    return p.chromium.launch_persistent_context(str(profile), **kwargs, **browser_session.browser_overrides(p))
 
 
 def _open_note(page, note_id: str, token: str):

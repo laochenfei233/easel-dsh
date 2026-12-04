@@ -896,6 +896,54 @@ pub(crate) fn ensure_douyin_skills(app: &AppHandle) -> Result<(), String> {
     ensure_douyin_skills_at(&dir, &dsh_home())
 }
 
+// ---------------------------------------------------------------------------
+// Bundled Python runtime.
+//
+// runtime/python is a python-build-standalone CPython tree with the publish
+// fleet's pip packages (playwright/requests/biliup) pre-provisioned. The shell
+// exports EASEL_PYTHON for the spawned dsh so the plugin's `settings.python`
+// default chain resolves to it; a user-configured pythonExecutable wins.
+
+/// Content root of the staged Python tree, `None` where absent (dev without
+/// staging). `EASEL_PYTHON_DIR` overrides for dev.
+fn runtime_python_dir(app: &AppHandle) -> Option<PathBuf> {
+    let provisioned = |dir: &Path| {
+        let interpreter = if cfg!(windows) { dir.join("python.exe") } else { dir.join("bin").join("python3") };
+        let biliup = if cfg!(windows) { dir.join("Scripts").join("biliup.exe") } else { dir.join("bin").join("biliup") };
+        dir.join("VERSION").exists() && interpreter.exists() && biliup.exists()
+    };
+    if let Ok(dir) = app.path().resource_dir() {
+        let bundled = dir.join("runtime").join("python");
+        if provisioned(&bundled) {
+            return Some(bundled);
+        }
+    }
+    std::env::var("EASEL_PYTHON_DIR")
+        .ok()
+        .map(PathBuf::from)
+        .filter(|dir| provisioned(dir))
+}
+
+/// Interpreter of the bundled Python runtime for EASEL_PYTHON.
+pub(crate) fn python_exe(app: &AppHandle) -> Option<PathBuf> {
+    runtime_python_dir(app)
+        .map(|dir| if cfg!(windows) { dir.join("python.exe") } else { dir.join("bin").join("python3") })
+        .filter(|path| path.exists())
+}
+
+/// PATH directories of the bundled Python runtime: the interpreter root
+/// (Windows pip.exe) and the pip console-scripts directory (biliup).
+pub(crate) fn python_bin_dirs(app: &AppHandle) -> Vec<PathBuf> {
+    let Some(dir) = runtime_python_dir(app) else {
+        return Vec::new();
+    };
+    if cfg!(windows) {
+        vec![dir.clone(), dir.join("Scripts")]
+    } else {
+        vec![dir.join("bin")]
+    }
+}
+
 /// Insert-if-absent registration row for the bundled Douyin skill. A
 /// user-edited insert row (for example disabled) is left as-is.
 fn ensure_douyin_skills_at(staged: &Path, home: &Path) -> Result<(), String> {

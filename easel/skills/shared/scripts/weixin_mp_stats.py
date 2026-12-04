@@ -159,7 +159,7 @@ def _launch(p, headed, base, proxy, profile_dir=None):
     if proxy:
         kw["proxy"] = {"server": proxy}
     try:
-        ctx = p.chromium.launch_persistent_context(str(prof), **kw)
+        ctx = p.chromium.launch_persistent_context(str(prof), **kw, **browser_session.browser_overrides(p))
     except Exception:
         _unlock_profile(lock)
         raise

@@ -12,6 +12,10 @@
 //     douyin/                       douyin-open-cli binary + its published
 //                                   agent skill (macOS/Linux only; Windows
 //                                   publish keeps the Playwright runner)
+//     python/                       CPython runtime for the publish runner
+//                                   fleet, with playwright/requests/biliup
+//                                   pre-provisioned (macOS/Linux/Windows;
+//                                   browsers resolve to system installs)
 //
 // The shell resolves these paths in src-tauri/src/dsh_runner.rs
 // (resolve_runtime). Run from apps/desktop-tauri:
@@ -41,6 +45,7 @@ const EASEL_DIR = join(RUNTIME, 'easel');
 const DREAMINA_DIR = join(RUNTIME, 'dreamina');
 const LIBTV_DIR = join(RUNTIME, 'libtv');
 const DOUYIN_DIR = join(RUNTIME, 'douyin');
+const PYTHON_DIR = join(RUNTIME, 'python');
 
 // Every artifact this script downloads and executes-at-runtime is pinned here
 // by version and digest. A floating version, branch tarball, or unverified
@@ -53,7 +58,7 @@ const INPUTS = JSON.parse(readFileSync(join(ROOT, 'runtime-inputs.json'), 'utf8'
  * stage (`--only`) or a leftover runtime keeps its bytes; the manifest says so
  * instead of claiming a pin that nothing verified.
  */
-const verified = { node: false, plugins: false, dreamina: false, libtv: false, douyin: false };
+const verified = { node: false, plugins: false, dreamina: false, libtv: false, douyin: false, python: false };
 
 const args = process.argv.slice(2);
 
@@ -73,7 +78,7 @@ const ARCH = argValue('--arch') ?? (PLATFORM === 'mac' ? 'arm64' : 'x64');
 // Re-stage one step instead of the whole runtime (--only dreamina): a CDN
 // refresh must not pay for the node download or the pnpm deploy again.
 const ONLY = argValue('--only');
-const ONLY_STEPS = new Set(['node', 'dsh', 'plugins', 'easel', 'dreamina', 'libtv', 'douyin']);
+const ONLY_STEPS = new Set(['node', 'dsh', 'plugins', 'easel', 'dreamina', 'libtv', 'douyin', 'python']);
 if (ONLY !== undefined && !ONLY_STEPS.has(ONLY)) {
   throw new Error(`--only must be one of ${[...ONLY_STEPS].join(', ')}; got ${ONLY}`);
 }
@@ -1643,6 +1648,178 @@ function douyinVersions() {
   }
 }
 
+/**
+ * Target key and interpreter path (relative to the staged python root) for
+ * the python-build-standalone install_only archive. The vendor names the
+ * platforms with their GNU/MSVC triples; the stage keys follow the dreamina
+ * convention (os-arch).
+ */
+function pythonTarget() {
+  if (PLATFORM === 'win') return { target: 'windows-amd64', interpreter: 'python.exe' };
+  const arch = ARCH === 'x64' ? 'amd64' : ARCH;
+  const target = `${PLATFORM === 'mac' ? 'darwin' : 'linux'}-${arch}`;
+  return { target, interpreter: join('bin', 'python3') };
+}
+
+/** Scripts directory pip installs console scripts into ('Scripts' on Windows). */
+function pythonScriptsDir(dir) {
+  return PLATFORM === 'win' ? join(dir, 'Scripts') : join(dir, 'bin');
+}
+
+function pythonMarker(dir) {
+  // `biliup` is the last console script pip writes, so its presence means the
+  // whole provisioning finished; VERSION is written after it as the seal.
+  return existsSync(join(pythonScriptsDir(dir), PLATFORM === 'win' ? 'biliup.exe' : 'biliup'));
+}
+
+function pythonStagedComplete(interpreter) {
+  return existsSync(join(PYTHON_DIR, 'VERSION'))
+    && existsSync(join(PYTHON_DIR, interpreter))
+    && pythonMarker(PYTHON_DIR);
+}
+
+// A previously installed desktop runtime keeps the same python tree; reuse it
+// offline. DSH_DESKTOP_PYTHON_REUSE overrides the probe.
+function reusePythonDir(interpreter) {
+  const candidates = [];
+  if (process.env.DSH_DESKTOP_PYTHON_REUSE) {
+    candidates.push(process.env.DSH_DESKTOP_PYTHON_REUSE);
+  }
+  if (process.env.LOCALAPPDATA) {
+    candidates.push(join(process.env.LOCALAPPDATA, 'Easel-dsh', 'app', 'runtime', 'python'));
+  }
+  if (process.platform === 'darwin') {
+    candidates.push('/Applications/Easel-dsh.app/Contents/Resources/runtime/python');
+  }
+  return candidates.find((dir) => existsSync(join(dir, 'VERSION'))
+    && existsSync(join(dir, interpreter))
+    && pythonMarker(dir));
+}
+
+/**
+ * Assert one staged python tree matches the pins: version record, pinned
+ * package versions as reported by the staged pip, and a working interpreter.
+ * @param dir - runtime/python (or a reuse source to be copied from).
+ * @param interpreter - the staged interpreter path relative to dir.
+ * @param pin - INPUTS.python.
+ */
+function verifyStagedPython(dir, interpreter, pin) {
+  let recorded;
+  try {
+    recorded = JSON.parse(readFileSync(join(dir, 'VERSION'), 'utf8'));
+  } catch {
+    throw new Error(`staged python at ${dir} has no readable VERSION`);
+  }
+  if (recorded.python !== pin.version) {
+    throw new Error(`staged python ${recorded.python} does not match the pinned ${pin.version}`);
+  }
+  const freeze = execFileSync(join(dir, interpreter),
+    ['-m', 'pip', 'freeze', '--disable-pip-version-check'], { encoding: 'utf8', timeout: 120_000 });
+  const lines = freeze.split(/\r?\n/);
+  const installed = new Map(lines.map((line) => [line.split('==')[0].toLowerCase(), line.split('==')[1]]));
+  for (const [name, version] of Object.entries(pin.packages)) {
+    const recordedVersion = installed.get(name.toLowerCase());
+    if (recordedVersion === undefined) throw new Error(`staged python misses pip package ${name}`);
+    if (recordedVersion !== version) {
+      throw new Error(`staged python ${name} ${recordedVersion} does not match the pinned ${version}`);
+    }
+  }
+}
+
+/**
+ * Stage the bundled CPython runtime and provision the publish fleet's pip
+ * packages into it. The install_only archive extracts a self-contained
+ * `python/` root (interpreter, stdlib, pip); it moves into runtime/python
+ * only after the manifest and archive verify, then pip installs the pinned
+ * packages and VERSION seals the tree. Browsers are deliberately not
+ * downloaded: the runners resolve the system Edge/Chrome first (see
+ * browser_session.browser_overrides) and fall back to
+ * `playwright install chromium` on machines without one.
+ */
+async function stagePython() {
+  const { target, interpreter } = pythonTarget();
+  const pin = INPUTS.python;
+  const pinned = pin?.files?.[target];
+  if (pinned === undefined) {
+    throw new Error(`runtime-inputs.json pins no python build for ${target}`);
+  }
+  if (pythonStagedComplete(interpreter)) {
+    verifyStagedPython(PYTHON_DIR, interpreter, pin);
+    verified.python = true;
+    step('python runtime already staged, pins verified');
+    return;
+  }
+  const reusable = reusePythonDir(interpreter);
+  if (reusable !== undefined) {
+    verifyStagedPython(reusable, interpreter, pin);
+    rmSync(PYTHON_DIR, { recursive: true, force: true });
+    cpSync(reusable, PYTHON_DIR, { recursive: true });
+    verified.python = true;
+    step(`python runtime reused from ${reusable} (pins verified)`);
+    return;
+  }
+
+  const tmp = join(RUNTIME, '.python-tmp');
+  rmSync(tmp, { recursive: true, force: true });
+  mkdirSync(tmp, { recursive: true });
+  try {
+    // The vendor publishes one SHA256SUMS for the whole release; pinning its
+    // digest pins the manifest, and the manifest entry must equal the pinned
+    // tar digest before the archive itself is verified — a CDN swap of the
+    // archive cannot ride a stale pin.
+    const manifestPath = join(tmp, pin.manifest);
+    await download(`${pin.baseUrl}${pin.manifest}`, manifestPath, pin.manifestSha256);
+    const manifestLine = readFileSync(manifestPath, 'utf8')
+      .split(/\r?\n/)
+      .find((line) => line.trim().endsWith(pinned.tar));
+    if (manifestLine === undefined) {
+      throw new Error(`${pin.manifest} has no entry for ${pinned.tar}`);
+    }
+    const manifestHash = manifestLine.trim().split(/\s+/)[0].toLowerCase();
+    if (manifestHash !== pinned.tarSha256) {
+      throw new Error(`manifest hashes ${pinned.tar} to ${manifestHash}, runtime-inputs.json pins ${pinned.tarSha256}`);
+    }
+    const archive = join(tmp, pinned.tar);
+    await download(`${pin.baseUrl}${pinned.tar}`, archive, pinned.tarSha256);
+    extractTar(['-xzf', archive, '-C', tmp]);
+    const extracted = join(tmp, 'python');
+    const interpreterPath = join(extracted, interpreter);
+    if (!existsSync(interpreterPath)) {
+      throw new Error(`${pinned.tar} extracted no ${interpreter}`);
+    }
+    rmSync(PYTHON_DIR, { recursive: true, force: true });
+    renameSync(extracted, PYTHON_DIR);
+
+    // Provision the publish fleet's pip packages into the staged interpreter.
+    const packages = Object.entries(pin.packages)
+      .map(([name, version]) => `${name}==${version}`);
+    execFileSync(join(PYTHON_DIR, interpreter),
+      ['-m', 'pip', 'install', '--no-warn-script-location', '--disable-pip-version-check', ...packages],
+      { stdio: 'inherit', timeout: 600_000, env: { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: '1' } });
+    if (!pythonMarker(PYTHON_DIR)) {
+      throw new Error('pip provisioning finished but the biliup entry point is missing');
+    }
+    execFileSync(join(PYTHON_DIR, interpreter),
+      ['-c', 'import playwright, requests, biliup'],
+      { stdio: 'ignore', timeout: 120_000 });
+
+    writeFileSync(join(PYTHON_DIR, 'VERSION'),
+      `${JSON.stringify({ python: pin.version, packages: pin.packages }, null, 2)}\n`);
+    step(`python ${pin.version} (${target}) staged into runtime/python with ${packages.join(' ')}`);
+    verified.python = true;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+function pythonVersions() {
+  try {
+    return JSON.parse(readFileSync(join(PYTHON_DIR, 'VERSION'), 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
 function writeManifest() {
   const manifest = {
     platform: PLATFORM,
@@ -1653,6 +1830,7 @@ function writeManifest() {
     dreamina: dreaminaVersions(),
     libtv: libtvVersions(),
     douyin: douyinVersions(),
+    python: pythonVersions(),
     pinned: {
       node: INPUTS.node.version,
       winTerminalInspector: INPUTS.winTerminalInspector?.commit,
@@ -1660,6 +1838,7 @@ function writeManifest() {
       dreaminaCanvas: INPUTS.dreamina?.canvasVersion,
       libtv: INPUTS.libtv?.version,
       douyin: INPUTS.douyin?.version,
+      python: INPUTS.python?.version,
     },
     // Only stages the pins were actually compared against in this run.
     verified: { ...verified },
@@ -1778,6 +1957,11 @@ async function main() {
     step(`douyin step skipped (--only ${ONLY})`);
   } else {
     await stageDouyin();
+  }
+  if (!wants('python')) {
+    step(`python step skipped (--only ${ONLY})`);
+  } else {
+    await stagePython();
   }
   writeManifest();
 }
