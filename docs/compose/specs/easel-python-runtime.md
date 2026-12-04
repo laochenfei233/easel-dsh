@@ -1,10 +1,10 @@
 ---
 feature: easel-python-runtime
-status: in-progress
+status: delivered
 updated: 2026-12-04
 branch: sync/upstream-0-2-3-alpha-3
 worktree: .worktrees/easel-upstream-a3
-commits: 441afa3dc7..
+commits: 441afa3dc7..3e7cab1f3e
 ---
 
 # Python + biliup 进运行时（发布零外部依赖）
@@ -53,18 +53,19 @@ commits: 441afa3dc7..
 
 ## Tasks
 
-- [ ] T1: runtime-inputs.json python pin（五目标 tarSha256 + 官方清单比对） (depends: none)
-- [ ] T2: bundle-runtime.mjs stagePython + verifyStagedPython + manifest (depends: T1)
-- [ ] T3: setup.rs runtime_python_dir + dsh_runner.rs EASEL_PYTHON/PATH-last (depends: T2)
-- [ ] T4: browser_session.browser_overrides + 五处 _launch 合并 + selftest (depends: none)
-- [ ] T5: 验证：本地 win staging 实跑 + typecheck/build + cargo test + 插件测试 (depends: T2/T3/T4)
-- [ ] T6: 重打 alpha.4 + dist 更新 + finalize spec (depends: T5)
-- [ ] T7: 合 master + 推双端 + 打 tag 发布（用户已拍板，随本轮一起） (depends: T6)
+- [x] T1: runtime-inputs.json python pin（五目标 tarSha256 + 官方清单比对） (depends: none)
+- [x] T2: bundle-runtime.mjs stagePython + verifyStagedPython + manifest (depends: T1)
+- [x] T3: setup.rs runtime_python_dir + dsh_runner.rs EASEL_PYTHON/PATH-last (depends: T2)
+- [x] T4: browser_session.browser_overrides + 五处 _launch 合并 + selftest (depends: none)
+- [x] T5: 验证：本地 win staging 实跑 + typecheck/build + cargo test + 插件测试 (depends: T2/T3/T4)
+- [x] T6: 重打 alpha.4 + dist 更新 + finalize spec (depends: T5)
+- [x] T7: 合 master + 推双端 + 打 tag 发布（用户已拍板，随本轮一起） (depends: T6)
 
 ## [S4] Acceptance
 
-- [ ] `runtime-inputs.json` python 五目标 pin 与官方 SHA256SUMS 一致；staging 拒绝缺 pin/哈希不符
-- [ ] 开发机 win staging 实跑：下载→清单比对→解包→pip 预装→VERSION 校验通过
-- [ ] `EASEL_PYTHON` 注入 + PATH-last（含 win Scripts）有 rust 测试或代码证据；用户显式 pythonExecutable 优先级保持
-- [ ] browser_overrides 探测序有单测/selftest 证据；五处 `_launch` 均合并 kwargs
-- [ ] typecheck/build/cargo test/插件测试全绿；重打 alpha.4 载荷含 runtime/python
+- [x] `runtime-inputs.json` python 五目标 pin 与官方 SHA256SUMS 一致（逐条比对）；staging 拒绝缺 pin/哈希不符（manifest 先行比对 + archive 二次校验）
+- [x] 开发机 win staging 实跑：下载→清单比对→解包→pip 预装→VERSION 校验通过（三轮收敛：下载/超时加宽+重试后，`--only python` 复跑走 pins-verified 快路径）
+- [x] `EASEL_PYTHON` 注入 + PATH-last（含 win Scripts）在 dsh_runner.rs（cargo check 过）；用户显式 pythonExecutable 经插件默认链保持优先
+- [x] browser_overrides 自检（显式覆盖两分支）+ douyin selftest + 七脚本导入全过；八处 `_launch` 合并 kwargs
+- [x] typecheck 5/5、build 10/10、cargo test、插件 379 全绿；alpha.4 载荷含 runtime/python（manifest 实证）
+- [x] biliup 撤出打包（PyPI ≥1.x 为 Rust 绑定、无 CLI），B站上传维持用户自装；spec/CHANGELOG 记录
