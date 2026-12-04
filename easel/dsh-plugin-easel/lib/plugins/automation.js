@@ -1120,7 +1120,8 @@ export async function runDouyinCliPublishBg(settings, account, cli, videoPath, t
   try { await unlink(guardFile) } catch { /* 不在 */ }
   if (guard.code !== 0) {
     const reason = guard.code === 7 ? '内容未通过出站安全检查' : '安全检查未能执行（已阻止发布）'
-    await writePublishStatus(settings, account.id, 'error', `${reason}：${cliTail(guard)}`)
+    const detail = cliTail(guard)
+    await writePublishStatus(settings, account.id, 'error', detail ? `${reason}：${detail}` : reason)
     return
   }
   const env = await cliLoginEnv(settings, account)
