@@ -15,23 +15,41 @@
   en: ca12f97fcb59380c
   zh: 7dd9654e114480bc
 /deepseek-ai-dsh-client-ui-settings-general/use-this-package:
+<<<<<<< HEAD
   en: c8c8117d1681cec0
   zh: 18796e4e6131ab97
 /deepseek-ai-dsh-client-ui-settings-general/use-this-package/the-general-section:
   en: 8b8a7c6287bb303b
   zh: 19535112531aedd5
+=======
+  en: 2b3320655142ffdf
+  zh: 20dde077885f62aa
+/deepseek-ai-dsh-client-ui-settings-general/use-this-package/the-general-section:
+  en: 3cc285b666850b78
+  zh: 3604a582f112d61e
+>>>>>>> 841f76d3c5
 /deepseek-ai-dsh-client-ui-settings-general/use-this-package/opening-the-configuration-file:
   en: 597df68b5913e8d7
   zh: bc9114f3e877679a
 /deepseek-ai-dsh-client-ui-settings-general/use-this-package/onboarding-steps:
+<<<<<<< HEAD
   en: 27f0f6ec55f00228
   zh: 69b47ff1efd81c17
+=======
+  en: f05d6488204dfce9
+  zh: 65ac57e84cb9fbbb
+>>>>>>> 841f76d3c5
 /deepseek-ai-dsh-client-ui-settings-general/understand-the-implementation:
   en: ff7be458a2694284
   zh: c8b56dbdb39630b2
 /deepseek-ai-dsh-client-ui-settings-general/understand-the-implementation/ledger-projections:
+<<<<<<< HEAD
   en: 3e3c2c72f87e8b23
   zh: 12b10ba2d37c9077
+=======
+  en: 4769ac7bd4aa431a
+  zh: c634e562776f4bf0
+>>>>>>> 841f76d3c5
 /deepseek-ai-dsh-client-ui-settings-general/understand-the-implementation/connection-recovery:
   en: e37fb7df883ea356
   zh: c972524e56c6d6c2
