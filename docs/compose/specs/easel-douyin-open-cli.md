@@ -1,15 +1,25 @@
 ---
 feature: easel-douyin-open-cli
-status: in-progress
+status: delivered
 updated: 2026-12-04
 branch: feat/easel-douyin-open-cli
-commits: 9a77b04f73..
+commits: 9a77b04f73..a26964c8c3
 ---
-
 
 # 抖音开放 CLI（douyin-open-cli）接入与优先
 
 ## Report
+
+**What was built** — 抖音板块接入官方 `douyin-open-cli` 1.0.1 并在 macOS/Linux 上优先使用。打包面：`runtime-inputs.json` pin 四个 macOS/Linux tarball（官方 `SHA256SUMS` + 解包二进制 + skill 树三重校验），`stageDouyin` 镜像 libtv 产出 `runtime/douyin/{bin,skills,VERSION}`（Windows 构建宿主为记录性跳过，无 windows pin），tauri `resources` 整目录映射自动进 mac/linux 安装包；壳侧 `easel-douyin-skills` insert 行挂官方 skill、spawn PATH 末尾追加 douyin bin（用户自装优先）。宿主面：`lib/douyin-cli.js` 提供 PATH 探测、命令构造与防御式 JSON 解析；automation.js 的抖音登录/whoami/发布在非 Windows 且 CLI 可达时走 CLI——登录 `begin` 产出二维码拷到既有 `_login/<id>.png` 协议位，status 轮询按 `retry_after_seconds` 节流打 `complete`，成功以 `auth status` 为权威并把 `loginKind: 'douyin-cli'` 落进账号注册表；发布先过与 Python runner 同源的 `content_guard` 出站安全闸（fail-closed），再 `video upload` → `video publish`，写同形状态文件并回流排期日历，CLI 写操作一旦发出绝不回退浏览器重发。每账号凭据隔离在 `~/.easel-browser-profiles/douyin-cli-auth/<id>/`（工作区外，不进备份）。CLI 缺失、begin 失败（含 Linux arm64 设备 SDK 不支持）或 Windows 保持原 Playwright 链路；浏览器登录的老账号行为不变；发布页前端零改动。
+
+**Verification** — `node --test`（easel/dsh-plugin-easel）：379 tests，368 pass，0 fail，11 skip（POSIX-only 的假 CLI 路由用例留给 mac/linux CI）；`cargo test`（apps/desktop-tauri/src-tauri）：60 passed / 0 failed（含新增 `douyin_skills_row_registered_and_idempotent`）；`bundle-runtime.mjs --platform mac --arch arm64 --only douyin` 实机跑通 下载→验哈希→解包→二进制/skill 树核验→staged 树 + manifest 落盘；`git diff --cached --check` 干净。env-tools 测试一次 EPERM 为本机偶发（单跑复绿，与改动无关）。
+
+**Journey log** —
+- 官方资产命名与校验全部来自 install.sh 反读 + `SHA256SUMS-1.0.1` 实测，四 tarball 与解包哈希在本机逐一验证后才落 pin；skill 树四目标一致（一个 treeSha256 pin 四处复用）。
+- 首轮审查抓到真硬伤：CLI 主发布路径绕过 `content_guard` 出站安全闸。处置是宿主侧复用同一 Python 闸门（`scan --file`，fail-closed）而非在 JS 里重写策略——安全属性不因路径分叉。
+- Git Bash GNU tar 把 `C:\` 当远程主机（bundle-runtime 注释里记载的坑）在哈希脚本上原样复现，换 System32 bsdtar 解决。
+- `VERSION` 键名与 `providerName` 首稿写成 `douyin-open-cli`，与 dreamina/libtv 的「随树名/段名」惯例不一致，按先例改为 `douyin` 并回写 spec。
+- dsh-plugin-easel 的 `lib/` 整目录在根 .gitignore，源码模块需 `git add -f` 逐文件跟踪（accounts.js/automation.js 同批先例）。
 
 ## [S1] Problem
 
@@ -54,18 +64,18 @@ commits: 9a77b04f73..
 
 ## Tasks
 
-- [ ] T1: runtime-inputs.json douyin pin + bundle-runtime.mjs writeDouyinTree/stageDouyin/verifyStagedDouyin/manifest（depends: none）
-- [ ] T2: setup.rs runtime_douyin_dir/douyin_bin_dir/ensure_douyin_skills_at + dsh_runner.rs PATH-last（depends: T1）
-- [ ] T3: dsh-plugin-easel `lib/douyin-cli.js`（resolve/auth-dir/login/whoami/publish）（depends: none）
-- [ ] T4: automation.js 登录/轮询/发布/whoami CLI 分支 + 账号 loginKind（depends: T3）
-- [ ] T5: dsh-plugin-easel 单测（CLI 分支：fake CLI 注入；登录节流轮询；发布成功/失败终态；win32 不走 CLI）（depends: T4）
-- [ ] T6: 文档同步（打包清单/插件 README 提及 runtime/douyin）（depends: T1, T2）
+- [x] T1: runtime-inputs.json douyin pin + bundle-runtime.mjs writeDouyinTree/stageDouyin/verifyStagedDouyin/manifest（depends: none）
+- [x] T2: setup.rs runtime_douyin_dir/douyin_bin_dir/ensure_douyin_skills_at + dsh_runner.rs PATH-last（depends: T1）
+- [x] T3: dsh-plugin-easel `lib/douyin-cli.js`（resolve/auth-dir/login/whoami/publish）（depends: none）
+- [x] T4: automation.js 登录/轮询/发布/whoami CLI 分支 + 账号 loginKind（depends: T3）
+- [x] T5: dsh-plugin-easel 单测（CLI 分支：fake CLI 注入；登录节流轮询；发布成功/失败终态；win32 不走 CLI）（depends: T4）
+- [x] T6: 文档同步（打包清单/插件 README 提及 runtime/douyin）（depends: T1, T2）
 
 ## [S4] Acceptance
 
-- [ ] `runtime-inputs.json` 含 douyin 四目标 pin，tarSha256 与官方 SHA256SUMS-1.0.1 一致；bundle-runtime 校验函数拒绝缺失 pin 与哈希不符的下载。
-- [ ] `bundle-runtime.mjs` douyin 步骤能在开发机完成 scratch 下载→校验→staged 树产出（VERSION/bin/skills 结构正确）。
-- [ ] setup.rs 测试断言 `easel-douyin-skills` insert 行写入且幂等（不覆盖用户改动）；dsh_runner.rs PATH 末尾含 douyin bin 目录。
-- [ ] dsh-plugin-easel 单测覆盖：CLI 账号登录 begin→qr_ready→complete 成功/失败；发布 CLI 链 upload→publish→success/error 终态写状态文件；内容安全闸 BLOCK 命中在 upload 前拦下（无 upload 调用）；CLI 缺失或浏览器账号仍走 Python runner；win32 恒不选 CLI。
-- [ ] 前端协议不变：`_login/_publish` 状态文件形状、QR PNG 路径、排期回流字段与现行为一致（现有测试全绿）。
-- [ ] Windows 行为零变化：douyin 分支在 win32 下命令构造与改造前一致。
+- [x] `runtime-inputs.json` 含 douyin 四目标 pin，tarSha256 与官方 SHA256SUMS-1.0.1 一致；bundle-runtime 校验函数拒绝缺失 pin 与哈希不符的下载。
+- [x] `bundle-runtime.mjs` douyin 步骤能在开发机完成 scratch 下载→校验→staged 树产出（VERSION/bin/skills 结构正确）。
+- [x] setup.rs 测试断言 `easel-douyin-skills` insert 行写入且幂等（不覆盖用户改动）；dsh_runner.rs PATH 末尾含 douyin bin 目录。
+- [x] dsh-plugin-easel 单测覆盖：CLI 账号登录 begin→qr_ready→complete 成功/失败；发布 CLI 链 upload→publish→success/error 终态写状态文件；内容安全闸 BLOCK 命中在 upload 前拦下（无 upload 调用）；CLI 缺失或浏览器账号仍走 Python runner；win32 恒不选 CLI。
+- [x] 前端协议不变：`_login/_publish` 状态文件形状、QR PNG 路径、排期回流字段与现行为一致（现有测试全绿）。
+- [x] Windows 行为零变化：douyin 分支在 win32 下命令构造与改造前一致。
