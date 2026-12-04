@@ -310,6 +310,8 @@ impl DshHandle {
         append_startup_log("spawn_child: dreamina skills ready");
         crate::setup::ensure_libtv_skills(&app)?;
         append_startup_log("spawn_child: libtv skills ready");
+        crate::setup::ensure_douyin_skills(&app)?;
+        append_startup_log("spawn_child: douyin skills ready");
         crate::setup::ensure_default_plugins(&app)?;
         append_startup_log("spawn_child: default plugins ready");
         let port = match select_port() {
@@ -383,6 +385,12 @@ impl DshHandle {
         // the bundle covers machines without one.
         if let Some(libtv_bin) = crate::setup::libtv_bin_dir(&app) {
             path_parts.push(libtv_bin.to_string_lossy().into_owned());
+        }
+        // The bundled Douyin Open CLI ends the same chain (macOS/Linux only;
+        // a Windows bundle stages no douyin tree, so this contributes nothing
+        // there and publish keeps the Playwright runner).
+        if let Some(douyin_bin) = crate::setup::douyin_bin_dir(&app) {
+            path_parts.push(douyin_bin.to_string_lossy().into_owned());
         }
         // join_paths uses the platform separator (";" on Windows, ":" on
         // POSIX); a literal ";" join breaks every PATH lookup in the dsh web

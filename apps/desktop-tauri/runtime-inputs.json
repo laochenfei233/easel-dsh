@@ -1,5 +1,5 @@
 {
-  "$comment": "Pinned sources for everything bundle-runtime.mjs fetches and stages. The script refuses any artifact without a matching entry here, and verifies skipped/reused artifacts too, so a stale runtime cannot ride into an installer. Bump a version only together with its digests. node: sha256 from https://nodejs.org/dist/<version>/SHASUMS256.txt; an already-staged node is checked by its stamp (or `--version` once). winTerminalInspector: codeload tarball at the pinned commit; treeSha256 is sha256 over '<relative path>\\0<bytes>' for every file in path order; a reused installed copy is hashed the same way before use. dreamina: the CDN publishes no digest for the main CLI, so these were recorded from the pinned 1.4.22 release (the CDN silently rolled 1.4.21 out from the same URLs; the 1.4.21 pins failed the digests on 2026-10-30). Its version.json is advisory (mutable URL, checked by parsed version, recorded as the pin) and the canvas CDN's payload.sha256 is a second, same-origin check. Staged/reused trees are verified for both binaries, the main SKILL.md and the canvas skill (the canvas skill directory is copied, not hashed as a tree). libtv: the vendor publishes no digest, so both the platform zips and the skill zip are pinned by the bytes recorded from the 1.2.0 release; the extracted executable and the skill tree are hashed again after extraction, and skipped/reused trees are verified the same way.",
+  "$comment": "Pinned sources for everything bundle-runtime.mjs fetches and stages. The script refuses any artifact without a matching entry here, and verifies skipped/reused artifacts too, so a stale runtime cannot ride into an installer. Bump a version only together with its digests. node: sha256 from https://nodejs.org/dist/<version>/SHASUMS256.txt; an already-staged node is checked by its stamp (or `--version` once). winTerminalInspector: codeload tarball at the pinned commit; treeSha256 is sha256 over '<relative path>\\0<bytes>' for every file in path order; a reused installed copy is hashed the same way before use. dreamina: the CDN publishes no digest for the main CLI, so these were recorded from the pinned 1.4.22 release (the CDN silently rolled 1.4.21 out from the same URLs; the 1.4.21 pins failed the digests on 2026-10-30). Its version.json is advisory (mutable URL, checked by parsed version, recorded as the pin) and the canvas CDN's payload.sha256 is a second, same-origin check. Staged/reused trees are verified for both binaries, the main SKILL.md and the canvas skill (the canvas skill directory is copied, not hashed as a tree). libtv: the vendor publishes no digest, so both the platform zips and the skill zip are pinned by the bytes recorded from the 1.2.0 release; the extracted executable and the skill tree are hashed again after extraction, and skipped/reused trees are verified the same way. douyin: douyin-open-cli 1.0.1 recorded from the official release CDN; SHA256SUMS-1.0.1 pins each tarball and the extracted binary and skill tree are hashed again after extraction (macOS/Linux only — Windows keeps the Playwright publish runner, so no windows pins here).",
   "node": {
     "version": "v22.23.4",
     "sha256": {
@@ -71,6 +71,33 @@
         "zip": "libtv-linux-x64.zip",
         "zipSha256": "e94944e5e57e9cdf3d6f6ac2519dc49241a97c04b173bce12757cf7cab03fb62",
         "cliSha256": "54ace13390f381ddad85bdd8100782ce8f34e61fb47a586b98398277ff875d02"
+      }
+    }
+  },
+  "douyin": {
+    "version": "1.0.1",
+    "baseUrl": "https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/",
+    "skillTreeSha256": "9d2acc7bd0be8dabb765ba6ae13fa6381b677ace56d1c05a84c58fd9cb926afa",
+    "files": {
+      "darwin-amd64": {
+        "tar": "douyin-open-cli-1.0.1-darwin-amd64.tar.gz",
+        "tarSha256": "cc3a19c49e06440f21db124679cc23cccd074f082796458ec1355e966b237137",
+        "cliSha256": "73899a6d4d2a2cf8a57abe0387e59d63240b2ba36e415df7a184a95a586efd89"
+      },
+      "darwin-arm64": {
+        "tar": "douyin-open-cli-1.0.1-darwin-arm64.tar.gz",
+        "tarSha256": "c7822f4b2e087b51a154d3b4cebceaf5cce4fb1cceb85c0272a9d1f6b3a02d20",
+        "cliSha256": "9526975d1dd4cff59303caa4da135bba43172efd245f91ea78fd3f7f889c9fa4"
+      },
+      "linux-amd64": {
+        "tar": "douyin-open-cli-1.0.1-linux-amd64.tar.gz",
+        "tarSha256": "61e64c19228843fb276bdd77f9aa4cbdd3b29aaceb4fb1b43c5f9b240f6068ad",
+        "cliSha256": "a9e749c77c9bbd4d44cc72ea6dbc230f16641010142e8122cbc9840dbf564c40"
+      },
+      "linux-arm64": {
+        "tar": "douyin-open-cli-1.0.1-linux-arm64.tar.gz",
+        "tarSha256": "6ef76204b86c1f16b8d19cf2d9dfe8e8b7c04c8a9a9b907c68ada0d87427001c",
+        "cliSha256": "ca6ad7905d962eda158093cc8e38daf37bf4c6ac7e66a32a910fedb562b5e321"
       }
     }
   }

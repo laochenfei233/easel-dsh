@@ -4,13 +4,18 @@
 // registers into the core plugin's easelApi service; shared helpers are imported
 // from the core module (no cycle: core never imports this file).
 import { createReadStream, existsSync, closeSync, mkdirSync, openSync, readdirSync } from 'node:fs'
-import { appendFile, mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import net from 'node:net'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { createAccount, loadAccounts, resolveAccount, saveAccounts, validAccountName } from '../accounts.js'
+import {
+  douyinCliAuthDir, douyinPublishText, parseAuthLoggedIn, parseLoginBegin,
+  parsePublishItemId, parseUploadVideoId, resolveDouyinCli, runCli,
+  videoPublishArgs, videoUploadArgs,
+} from '../douyin-cli.js'
 import {
   ANALYTICS_PLATFORMS, ApiError, IMAGE_EXTS, LOGIN_RUNNERS, SCHEDULE_FILE, VIDEO_EXTS,
   isDirectory, isFile, pathStat, safeOutputPath,
@@ -165,6 +170,14 @@ async function logoutAccountFiles(settings, account, cfg) {
       await unlink(cookies)
       deleted.push(account.cookieFile || 'cookies.json')
     }
+  }
+  if (cfg.backend === 'douyin' && account.loginKind === 'douyin-cli') {
+    // CLI 账号的凭据在 profile 根下的独立目录（含未加密 token），随账号一起删。
+    const authDir = douyinCliAuthDir(BROWSER_PROFILES(), account.id)
+    try {
+      await rm(authDir, { recursive: true, force: true })
+      deleted.push('douyin-cli-auth')
+    } catch { /* 单个目录删不掉不挡其余 */ }
   }
   const loginDir = join(settings.projectRoot, 'outputs', '_login')
   for (const suffix of ['.json', '.png', '-me.png', '.code']) {
@@ -403,6 +416,112 @@ async function writeLoginMarker(settings, key, state, message = '', extra = {}) 
   await writeJsonFile(join(dir, `${key}.json`), { state, message, qr: '', ts: Math.floor(Date.now() / 1000), ...extra })
 }
 
+/** CLI 登录子进程的日志（与 Python runner 共用 <key>.log，便于排障）。 */
+async function appendLoginLog(settings, key, cmd, proc) {
+  try {
+    const lines = [
+      '', `===== ${new Date().toLocaleString('zh-CN', { hour12: false })} ${key} (douyin-cli) =====`,
+      `CMD: ${cmd.join(' ')}`,
+      'STDOUT:', (proc.stdout || '').slice(-2000), 'STDERR:', (proc.stderr || '').slice(-2000),
+    ]
+    await appendFile(join(settings.projectRoot, 'outputs', '_login', `${key}.log`), `${lines.join('\n')}\n`, 'utf8')
+  } catch { /* 日志失败不挡登录 */ }
+}
+
+/** CLI 子进程 env：runnerEnv 基座 + 账号独立凭据目录（登录/complete/发布复用同一目录）。 */
+async function cliLoginEnv(settings, account) {
+  return { ...(await runnerEnv(settings)), DOUYIN_OPEN_CLI_AUTH_DIR: douyinCliAuthDir(BROWSER_PROFILES(), account.id) }
+}
+
+/** CLI 子进程输出的末尾摘错（状态文件 message 用，保持简短）。 */
+const cliTail = r => r.timedOut
+  ? '超时'
+  : ((r.stderr || r.stdout || '').trim().split(/\r?\n/).filter(part => part.trim())).slice(-2).join(' ').slice(0, 200)
+
+/**
+ * 抖音开放 CLI 扫码登录（非阻塞 begin）：二维码拷到状态文件协议位，标记记
+ * cliLogin 供轮询端识别。失败写 error 标记并返回 null，由调用方落回
+ * Playwright 扫码（回退只发生在分发期，Linux arm64 设备 SDK 不可用也走这里）。
+ */
+async function douyinCliLoginStart(settings, account, cli) {
+  const loginDir = join(settings.projectRoot, 'outputs', '_login')
+  await mkdir(loginDir, { recursive: true })
+  await writeLoginMarker(settings, account.id, 'starting', '正在获取抖音登录二维码…', { cliLogin: true })
+  const env = await cliLoginEnv(settings, account)
+  const r = await runCli(cli, ['auth', 'login', '--begin'], { cwd: settings.projectRoot, env, timeout: 180_000 })
+  await appendLoginLog(settings, account.id, [cli, 'auth', 'login', '--begin'], r)
+  const begin = parseLoginBegin(r.stdout)
+  if (begin === null) {
+    await writeLoginMarker(settings, account.id, 'error', `抖音开放 CLI 登录启动失败：${cliTail(r)}`, { cliLogin: true })
+    return null
+  }
+  try {
+    await copyFile(begin.qrImagePath, join(loginDir, `${account.id}.png`))
+  } catch {
+    await writeLoginMarker(settings, account.id, 'error', `抖音开放 CLI 未产出登录二维码：${begin.qrImagePath}`, { cliLogin: true })
+    return null
+  }
+  const message = '请用抖音「扫一扫」扫码登录'
+  await writeLoginMarker(settings, account.id, 'qr_ready', message, {
+    cliLogin: true, cliRetryAfterMs: begin.retryAfterSeconds * 1000, cliLastCompleteAt: Date.now(),
+  })
+  return { state: 'qr_ready', message, qr: `_login/${account.id}.png`, qrTs: Math.floor(Date.now() / 1000) }
+}
+
+/**
+ * CLI 扫码登录的 complete 轮询：按 retry_after 节流，成功/失败翻标记并把
+ * loginKind='douyin-cli' 落进账号注册表。仅 cliLogin 标记生效；pending 维持
+ * qr_ready 等下一轮。返回标记是否翻面。
+ */
+async function douyinCliLoginTick(settings, account) {
+  const markerPath = join(settings.projectRoot, 'outputs', '_login', `${account.id}.json`)
+  const raw = await readJsonFile(markerPath, null)
+  if (raw === null || typeof raw !== 'object' || raw.cliLogin !== true || raw.state !== 'qr_ready') return false
+  const cli = resolveDouyinCli()
+  if (cli === null) return false
+  const retryAfterMs = Number(raw.cliRetryAfterMs) || 3000
+  const last = Number(raw.cliLastCompleteAt) || 0
+  if (Date.now() - last < retryAfterMs) return false
+  // 先写时间戳再轮询：并发的多个 status 轮询只有一个真正打 complete。
+  await writeJsonFile(markerPath, { ...raw, cliLastCompleteAt: Date.now(), ts: Math.floor(Date.now() / 1000) })
+  const env = await cliLoginEnv(settings, account)
+  const r = await runCli(cli, ['auth', 'login', '--complete'], { cwd: settings.projectRoot, env, timeout: 60_000 })
+  await appendLoginLog(settings, account.id, [cli, 'auth', 'login', '--complete'], r)
+  if (/"pending"/.test(r.stdout)) return false
+  const status = await runCli(cli, ['auth', 'status'], { cwd: settings.projectRoot, env, timeout: 30_000 })
+  await appendLoginLog(settings, account.id, [cli, 'auth', 'status'], status)
+  const loggedIn = parseAuthLoggedIn(status.stdout)
+  if (loggedIn === true) {
+    const registry = await loadRegistry(settings)
+    const entry = registry.accounts.find(item => item.id === account.id)
+    if (entry !== undefined && entry.loginKind !== 'douyin-cli') {
+      entry.loginKind = 'douyin-cli'
+      await saveAccounts(settings.projectRoot, registry)
+    }
+    clearWhoamiCache(account.id)
+    await writeLoginMarker(settings, account.id, 'success', 'CLI 登录成功', { cliLogin: true })
+    return true
+  }
+  if (loggedIn === false) {
+    await writeLoginMarker(settings, account.id, 'error', r.timedOut ? '扫码确认超时，请重新发起登录' : '扫码未完成或已过期，请重新发起登录', { cliLogin: true })
+    return true
+  }
+  // status 也读不出结论 → 维持 qr_ready 等下一轮。
+  return false
+}
+
+/** CLI 账号 whoami：auth status（权威）→ user profile（昵称头像）。status 读不出结论返回 null。 */
+async function douyinCliWhoami(settings, account, cli) {
+  const env = await cliLoginEnv(settings, account)
+  const status = await runCli(cli, ['auth', 'status'], { cwd: settings.projectRoot, env, timeout: 30_000 })
+  const loggedIn = parseAuthLoggedIn(status.stdout)
+  if (loggedIn === null) return null
+  if (!loggedIn) return { loggedIn: false, name: '', avatar: '' }
+  const profile = await runCli(cli, ['user', 'profile'], { cwd: settings.projectRoot, env, timeout: 60_000 })
+  const parsed = parseUserProfile(profile.stdout)
+  return parsed !== null ? { loggedIn: true, name: parsed.name, avatar: parsed.avatar } : { loggedIn: true, name: '', avatar: '' }
+}
+
 async function loginStatusData(settings, platform) {
   const loginDir = join(settings.projectRoot, 'outputs', '_login')
   const data = { state: 'unknown', message: '' }
@@ -433,6 +552,7 @@ async function apiLoginStatus(c) {
   const registry = await loadRegistry(c.settings)
   const account = resolveAccountStrict(registry, platform, c.query.get('account') ?? '')
   if (account === null) return { json: { mode: 'qr', state: 'unknown', message: '', qr: '', qrTs: 0 } }
+  if (platform === 'douyin' && process.platform !== 'win32') await douyinCliLoginTick(c.settings, account)
   const s = await loginStatusData(c.settings, account.id)
   if (s.state === 'success') clearWhoamiCache(account.id)
   const direct = await accountCdpEndpoint(c.settings, account)
@@ -533,6 +653,16 @@ async function apiLoginStart(c) {
   const scripts = SHARED_SCRIPTS(c.settings)
   const timeout = 240
   let cmd
+  if (cfg.backend === 'douyin' && process.platform !== 'win32') {
+    // macOS/Linux 优先抖音开放 CLI 扫码（无需浏览器）；begin 失败（含 Linux
+    // arm64 设备 SDK 不可用）落回下方 Playwright 扫码——回退只发生在分发期。
+    const cli = resolveDouyinCli()
+    if (cli !== null) {
+      clearWhoamiCache(account.id)
+      const started = await douyinCliLoginStart(c.settings, account, cli)
+      if (started !== null) return { json: { mode, ...started } }
+    }
+  }
   if (cfg.backend === 'xhs') {
     cmd = [py, join(scripts, 'xhs_publish.py'), 'login', '--no-proxy', '--qr-out', join(loginDir, `${account.id}.png`), '--status-file', join(loginDir, `${account.id}.json`), '--timeout', String(timeout)]
   } else if (cfg.backend === 'biliup') {
@@ -582,6 +712,19 @@ async function apiWhoami(c) {
     cmd = [py, join(scripts, 'xhs_publish.py'), 'whoami', '--no-proxy', ...(await accountBrowserArgs(c.settings, account))]
   } else if (cfg.backend === 'toutiao') {
     cmd = [py, TOUTIAO_PUBLISHER(c.settings.projectRoot), 'whoami', ...(await accountBrowserArgs(c.settings, account))]
+  } else if (cfg.backend === 'douyin' && account.loginKind === 'douyin-cli') {
+    // CLI 账号：登录态权威在 CLI 凭据，不起浏览器；CLI 缺失或读不出结论 → 回「上次已知」。
+    const cli = resolveDouyinCli()
+    if (cli === null) return { json: { loggedIn: await accountLoggedIn(c.settings, account, cfg), name: '', avatar: '' } }
+    const data = await douyinCliWhoami(c.settings, account, cli)
+    if (data === null) return { json: { loggedIn: await accountLoggedIn(c.settings, account, cfg), name: '', avatar: '' } }
+    whoamiCache.set(account.id, { at: Date.now(), data })
+    if (data.loggedIn) {
+      await writeLoginMarker(c.settings, account.id, 'success', data.name || '')
+    } else {
+      try { await unlink(join(c.settings.projectRoot, 'outputs', '_login', `${account.id}.json`)) } catch { /* 不在 */ }
+    }
+    return { json: data }
   } else if (cfg.backend === 'douyin') {
     cmd = [py, join(scripts, 'douyin_publish.py'), 'whoami', ...(await accountBrowserArgs(c.settings, account))]
   } else {
@@ -953,6 +1096,27 @@ export async function runPublishBg(settings, key, cmd, title, body, cfg, codeFil
   if (ok) await recordPublishedSchedule(settings, title, cfg.name, body, account)
 }
 
+/** 抖音开放 CLI 异步发布：upload → publish；写操作一旦发出绝不回退浏览器重发（防重复投稿）。 */
+export async function runDouyinCliPublishBg(settings, account, cli, videoPath, text, title, body, cfg) {
+  const env = await cliLoginEnv(settings, account)
+  const upload = await runCli(cli, videoUploadArgs(videoPath), { cwd: settings.projectRoot, env, timeout: 900_000 })
+  await appendPublishLog(settings, account.id, '(cli upload)', [cli, ...videoUploadArgs(videoPath)], upload)
+  const videoId = upload.code === 0 ? parseUploadVideoId(upload.stdout) : null
+  if (videoId === null) {
+    await writePublishStatus(settings, account.id, 'error', `视频上传失败：${cliTail(upload)}`)
+    return
+  }
+  const publish = await runCli(cli, videoPublishArgs(videoId, text), { cwd: settings.projectRoot, env, timeout: 120_000 })
+  await appendPublishLog(settings, account.id, '(cli publish)', [cli, ...videoPublishArgs(videoId, text)], publish)
+  if (publish.code !== 0) {
+    await writePublishStatus(settings, account.id, 'error', `投稿失败（视频已上传成功，请勿重复上传重发）：${cliTail(publish)}`)
+    return
+  }
+  const itemId = parsePublishItemId(publish.stdout)
+  await writePublishStatus(settings, account.id, 'success', itemId !== null ? `发布成功（作品 ${itemId}）` : '发布成功')
+  await recordPublishedSchedule(settings, title, cfg.name, body, account)
+}
+
 /** 成功发布回流排期（与 web/app.py 同 schema；脚本侧自动记录已由 EASEL_CALENDAR_AUTORECORD=0 关掉）。 */
 async function recordPublishedSchedule(settings, title, platformName, body, account = null) {
   try {
@@ -1033,6 +1197,19 @@ async function apiPublish(c) {
       '--title', title.slice(0, 80), '--tid', '36', '--copyright', '1', '--tag', biliTag]
     if (reqBody.trim()) cmd.push('--desc', reqBody.slice(0, 2000))
   } else if (platform === 'douyin') {
+    const dir = join(c.settings.projectRoot, 'outputs', '_publish')
+    await mkdir(dir, { recursive: true })
+    // macOS/Linux + CLI 登录的账号优先抖音开放 CLI：upload → publish，同一状态文件协议
+    // （spec easel-douyin-open-cli S2.3）。CLI 缺失或浏览器登录的老账号仍走下方 Playwright。
+    const cli = account !== null && account.loginKind === 'douyin-cli' ? resolveDouyinCli() : null
+    if (cli !== null) {
+      const text = douyinPublishText(title, reqBody, tags)
+      if ([...text].length > 1000) throw new ApiError(400, '抖音文案过长（开放 API 上限 1000 字），请精简后重试')
+      await writePublishStatus(c.settings, account.id, 'starting', '发布中…（抖音开放 CLI）')
+      void runDouyinCliPublishBg(c.settings, account, cli, vids[0], text, title, reqBody, cfg)
+      // 关键：不返回 ok:true——这只是「已启动」应答，真结果靠轮询 /status（防旧前端假成功）。
+      return { json: { async: true, pending: true, message: '发布已启动，请稍候…' } }
+    }
     const base = [py, join(scripts, 'douyin_publish.py')]
     cmd = (vids.length > 0
       ? base.concat(['publish-video', '--no-proxy', '--video', vids[0]])
@@ -1040,8 +1217,6 @@ async function apiPublish(c) {
       .concat(['--title', title, '--content', reqBody, '--tags', tags, '--exec'])
       .concat(browserArgs)
     // 抖音可能触发风控短信墙——异步跑 + 状态/验证码文件，前端轮询到 sms_required 时弹输入框。
-    const dir = join(c.settings.projectRoot, 'outputs', '_publish')
-    await mkdir(dir, { recursive: true })
     const codeFile = join(dir, `${account.id}.code`)
     try { await unlink(codeFile) } catch { /* 无旧码 */ }
     await writePublishStatus(c.settings, account.id, 'starting', '发布中…（若触发风控会要求短信验证）')

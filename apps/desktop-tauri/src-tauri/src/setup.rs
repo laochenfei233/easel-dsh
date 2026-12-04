@@ -850,6 +850,70 @@ fn ensure_libtv_skills_at(staged: &Path, home: &Path) -> Result<(), String> {
     write_patch_rows(&patch_path, &rows)
 }
 
+// ---------------------------------------------------------------------------
+// Bundled Douyin Open CLI.
+//
+// runtime/douyin follows the same arrangement as runtime/libtv: the official
+// `douyin-open-cli` binary in bin/ (PATH last, so an install made through the
+// official installer keeps precedence) and the official skill package in
+// skills/douyin-open-cli. macOS/Linux login and publish prefer the CLI over
+// the Playwright runner; Windows stages no douyin tree and keeps the runner.
+
+/// Content root of the staged Douyin CLI tree, `None` where absent (dev
+/// without staging, or Windows where no tree is staged). `EASEL_DOUYIN_DIR`
+/// overrides for dev.
+fn runtime_douyin_dir(app: &AppHandle) -> Option<PathBuf> {
+    let skills_marker = |dir: &Path| {
+        dir.join("skills")
+            .join("douyin-open-cli")
+            .join("SKILL.md")
+            .exists()
+    };
+    if let Ok(dir) = app.path().resource_dir() {
+        let bundled = dir.join("runtime").join("douyin");
+        if skills_marker(&bundled) {
+            return Some(bundled);
+        }
+    }
+    std::env::var("EASEL_DOUYIN_DIR")
+        .ok()
+        .map(PathBuf::from)
+        .filter(|dir| skills_marker(dir))
+}
+
+/// Directory of the bundled douyin-open-cli binary for the spawned dsh PATH.
+pub(crate) fn douyin_bin_dir(app: &AppHandle) -> Option<PathBuf> {
+    runtime_douyin_dir(app)
+        .map(|dir| dir.join("bin"))
+        .filter(|dir| dir.exists())
+}
+
+/// Entry point on the spawn path. No-op wherever the staged tree is absent.
+pub(crate) fn ensure_douyin_skills(app: &AppHandle) -> Result<(), String> {
+    let Some(dir) = runtime_douyin_dir(app) else {
+        return Ok(());
+    };
+    ensure_douyin_skills_at(&dir, &dsh_home())
+}
+
+/// Insert-if-absent registration row for the bundled Douyin skill. A
+/// user-edited insert row (for example disabled) is left as-is.
+fn ensure_douyin_skills_at(staged: &Path, home: &Path) -> Result<(), String> {
+    let profile = profile_web_dir(home);
+    fs::create_dir_all(&profile).map_err(|e| e.to_string())?;
+    let patch_path = profile.join("cordis.patch.yml");
+    let mut rows: Vec<Yaml> = read_patch_rows(&patch_path);
+    let skills_dir = yaml_scalar(staged.join("skills").to_string_lossy().as_ref())?;
+    ensure_bundle_row(
+        &mut rows,
+        "easel-douyin-skills",
+        &format!(
+            "insert:\n  - id: easel-douyin-skills\n    name: '@deepseek-ai/dsh-skill-filesystem'\n    config:\n      providerName: douyin\n      includeDefaultRoots: false\n      bundledSkillDir: {skills_dir}\n"
+        ),
+    )?;
+    write_patch_rows(&patch_path, &rows)
+}
+
 #[cfg(test)]
 mod easel_tests {
     use super::*;
@@ -1206,6 +1270,33 @@ mod easel_tests {
         let patch = patch_text(&home);
         assert!(patch.contains("disabled: true"));
         assert_eq!(patch.matches("id: easel-libtv-skills").count(), 1);
+    }
+
+    #[test]
+    fn douyin_skills_row_registered_and_idempotent() {
+        let root = temp_dir("douyin");
+        let staged = root.join("runtime").join("douyin");
+        write(&staged.join("skills/douyin-open-cli/SKILL.md"), "skill");
+        let home = root.join("home");
+
+        ensure_douyin_skills_at(&staged, &home).unwrap();
+
+        let patch = patch_text(&home);
+        assert!(patch.contains("id: easel-douyin-skills"));
+        assert!(patch.contains("providerName: douyin"));
+        assert!(patch.contains("bundledSkillDir"));
+        assert!(patch.contains(staged.join("skills").to_string_lossy().as_ref()));
+        serde_yaml::from_str::<Vec<Yaml>>(&patch).unwrap();
+
+        // A user-edited row (disabled) survives the next start.
+        write(
+            &profile_web_dir(&home).join("cordis.patch.yml"),
+            "- insert:\n    - id: easel-douyin-skills\n      name: '@deepseek-ai/dsh-skill-filesystem'\n      disabled: true\n",
+        );
+        ensure_douyin_skills_at(&staged, &home).unwrap();
+        let patch = patch_text(&home);
+        assert!(patch.contains("disabled: true"));
+        assert_eq!(patch.matches("id: easel-douyin-skills").count(), 1);
     }
 }
 

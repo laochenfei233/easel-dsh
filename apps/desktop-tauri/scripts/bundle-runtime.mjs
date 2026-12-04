@@ -9,6 +9,9 @@
 //                                   published agent skills (all platforms)
 //     libtv/                        LibTV CLI binary + its published agent
 //                                   skill (all platforms)
+//     douyin/                       douyin-open-cli binary + its published
+//                                   agent skill (macOS/Linux only; Windows
+//                                   publish keeps the Playwright runner)
 //
 // The shell resolves these paths in src-tauri/src/dsh_runner.rs
 // (resolve_runtime). Run from apps/desktop-tauri:
@@ -37,6 +40,7 @@ const PLUGINS_DIR = join(RUNTIME, 'plugins');
 const EASEL_DIR = join(RUNTIME, 'easel');
 const DREAMINA_DIR = join(RUNTIME, 'dreamina');
 const LIBTV_DIR = join(RUNTIME, 'libtv');
+const DOUYIN_DIR = join(RUNTIME, 'douyin');
 
 // Every artifact this script downloads and executes-at-runtime is pinned here
 // by version and digest. A floating version, branch tarball, or unverified
@@ -49,7 +53,7 @@ const INPUTS = JSON.parse(readFileSync(join(ROOT, 'runtime-inputs.json'), 'utf8'
  * stage (`--only`) or a leftover runtime keeps its bytes; the manifest says so
  * instead of claiming a pin that nothing verified.
  */
-const verified = { node: false, plugins: false, dreamina: false, libtv: false };
+const verified = { node: false, plugins: false, dreamina: false, libtv: false, douyin: false };
 
 const args = process.argv.slice(2);
 
@@ -69,7 +73,7 @@ const ARCH = argValue('--arch') ?? (PLATFORM === 'mac' ? 'arm64' : 'x64');
 // Re-stage one step instead of the whole runtime (--only dreamina): a CDN
 // refresh must not pay for the node download or the pnpm deploy again.
 const ONLY = argValue('--only');
-const ONLY_STEPS = new Set(['node', 'dsh', 'plugins', 'easel', 'dreamina', 'libtv']);
+const ONLY_STEPS = new Set(['node', 'dsh', 'plugins', 'easel', 'dreamina', 'libtv', 'douyin']);
 if (ONLY !== undefined && !ONLY_STEPS.has(ONLY)) {
   throw new Error(`--only must be one of ${[...ONLY_STEPS].join(', ')}; got ${ONLY}`);
 }
@@ -1472,6 +1476,173 @@ function libtvVersions() {
   }
 }
 
+/**
+ * Target key for the douyin-open-cli release tarballs. The vendor ships
+ * darwin/linux tarballs only; Windows keeps the Playwright publish runner,
+ * so the douyin step is a recorded no-op on a Windows build host.
+ */
+function douyinTarget() {
+  if (PLATFORM === 'win') return null;
+  const arch = ARCH === 'x64' ? 'amd64' : ARCH;
+  return { target: `${PLATFORM === 'mac' ? 'darwin' : 'linux'}-${arch}`, exe: 'douyin-open-cli' };
+}
+
+function douyinStagedComplete(exe) {
+  return existsSync(join(DOUYIN_DIR, 'VERSION'))
+    && existsSync(join(DOUYIN_DIR, 'bin', exe))
+    && existsSync(join(DOUYIN_DIR, 'skills', 'douyin-open-cli', 'SKILL.md'));
+}
+
+// A previously installed desktop runtime keeps the same douyin tree; reuse it
+// offline. DSH_DESKTOP_DOUYIN_REUSE overrides the probe.
+function reuseDouyinDir(exe) {
+  const candidates = [];
+  if (process.env.DSH_DESKTOP_DOUYIN_REUSE) {
+    candidates.push(process.env.DSH_DESKTOP_DOUYIN_REUSE);
+  }
+  if (process.env.LOCALAPPDATA) {
+    candidates.push(join(process.env.LOCALAPPDATA, 'Easel-dsh', 'app', 'runtime', 'douyin'));
+  }
+  if (process.platform === 'darwin') {
+    candidates.push('/Applications/Easel-dsh.app/Contents/Resources/runtime/douyin');
+  }
+  return candidates.find((dir) =>
+    existsSync(join(dir, 'VERSION'))
+    && existsSync(join(dir, 'bin', exe))
+    && existsSync(join(dir, 'skills', 'douyin-open-cli', 'SKILL.md')));
+}
+
+/**
+ * Assert one staged douyin tree matches the pins: version record, executable
+ * bytes, and the published skill tree.
+ * @param dir - runtime/douyin (or a reuse source to be copied from).
+ * @param exe - the staged executable file name.
+ * @param pin - INPUTS.douyin.
+ * @param pinned - the per-target entry from pin.files.
+ */
+function verifyStagedDouyin(dir, exe, pin, pinned) {
+  let recorded;
+  try {
+    recorded = JSON.parse(readFileSync(join(dir, 'VERSION'), 'utf8'));
+  } catch {
+    throw new Error(`staged douyin at ${dir} has no readable VERSION`);
+  }
+  if (recorded.douyin !== pin.version) {
+    throw new Error(`staged douyin ${recorded.douyin} does not match the pinned ${pin.version}`);
+  }
+  const binary = join(dir, 'bin', exe);
+  const actual = sha256File(binary);
+  if (actual !== pinned.cliSha256) {
+    throw new Error(`${binary} hashes to ${actual}, not the pinned ${pinned.cliSha256}`);
+  }
+  const skill = join(dir, 'skills', 'douyin-open-cli');
+  const tree = treeSha256(skill);
+  if (tree !== pin.skillTreeSha256) {
+    throw new Error(`${skill} hashes to ${tree}, not the pinned ${pin.skillTreeSha256}`);
+  }
+}
+
+/**
+ * Write the staged douyin tree from already-verified sources: the binary, the
+ * official skill package (it ships inside the same tarball), and the version
+ * record.
+ * @param parts.binary - the CLI executable to stage.
+ * @param parts.skillDir - the extracted skill package root (SKILL.md at top).
+ * @param version - the pinned CLI version to record.
+ */
+function writeDouyinTree({ binary, skillDir }, version) {
+  rmSync(DOUYIN_DIR, { recursive: true, force: true });
+  mkdirSync(join(DOUYIN_DIR, 'bin'), { recursive: true });
+  cpSync(binary, join(DOUYIN_DIR, 'bin', basename(binary)));
+  if (PLATFORM !== 'win') {
+    chmodSync(join(DOUYIN_DIR, 'bin', basename(binary)), 0o755);
+  }
+  cpSync(skillDir, join(DOUYIN_DIR, 'skills', 'douyin-open-cli'), { recursive: true });
+  writeFileSync(join(DOUYIN_DIR, 'VERSION'), `${JSON.stringify({ douyin: version }, null, 2)}\n`);
+}
+
+/**
+ * Stage the bundled douyin-open-cli and its published agent skill into
+ * runtime/douyin. Downloads land in a scratch dir and the staged tree is
+ * replaced only after the tarball (official SHA256SUMS pin), the extracted
+ * executable and the skill tree all verify: a failed download or check leaves
+ * the previous tree untouched, and a copy that dies mid-way leaves a partial
+ * tree without the last-written VERSION that the next run rejects and
+ * restages.
+ */
+async function stageDouyin() {
+  const selected = douyinTarget();
+  if (selected === null) {
+    step('douyin CLI not bundled on Windows; publish keeps the Playwright runner');
+    return;
+  }
+  const { target, exe } = selected;
+  const pin = INPUTS.douyin;
+  const pinned = pin?.files?.[target];
+  if (pinned === undefined) {
+    throw new Error(`runtime-inputs.json pins no douyin build for ${target}`);
+  }
+  if (douyinStagedComplete(exe)) {
+    verifyStagedDouyin(DOUYIN_DIR, exe, pin, pinned);
+    verified.douyin = true;
+    step('douyin CLI already staged, pins verified');
+    return;
+  }
+  const reusable = reuseDouyinDir(exe);
+  if (reusable !== undefined) {
+    verifyStagedDouyin(reusable, exe, pin, pinned);
+    writeDouyinTree({
+      binary: join(reusable, 'bin', exe),
+      skillDir: join(reusable, 'skills', 'douyin-open-cli'),
+    }, pin.version);
+    verified.douyin = true;
+    step(`douyin CLI reused from ${reusable} (pins verified)`);
+    return;
+  }
+
+  const tmp = join(RUNTIME, '.douyin-tmp');
+  rmSync(tmp, { recursive: true, force: true });
+  mkdirSync(tmp, { recursive: true });
+  try {
+    const archive = join(tmp, pinned.tar);
+    await download(`${pin.baseUrl}${pinned.tar}`, archive, pinned.tarSha256);
+    extractTar(['-xzf', archive, '-C', tmp]);
+    const binary = join(tmp, exe);
+    if (!existsSync(binary)) {
+      throw new Error(`${pinned.tar} contains no ${exe} at its root`);
+    }
+    const actual = sha256File(binary);
+    if (actual !== pinned.cliSha256) {
+      throw new Error(`${exe}: sha256 ${actual} does not match the pinned ${pinned.cliSha256}`);
+    }
+    // The skill package is the CLI's agent manual and ships beside the
+    // binary in the same tarball; the whole tree is staged so SKILL.md's
+    // relative links resolve.
+    const skillDir = join(tmp, 'skills', 'douyin-open-cli');
+    if (!existsSync(join(skillDir, 'SKILL.md'))) {
+      throw new Error(`${pinned.tar} contains no skills/douyin-open-cli/SKILL.md`);
+    }
+    const tree = treeSha256(skillDir);
+    if (tree !== pin.skillTreeSha256) {
+      throw new Error(`douyin skill tree hashes to ${tree}, not the pinned ${pin.skillTreeSha256}`);
+    }
+
+    writeDouyinTree({ binary, skillDir }, pin.version);
+    step(`douyin-open-cli ${pin.version} (${target}) staged into runtime/douyin`);
+    verified.douyin = true;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+function douyinVersions() {
+  try {
+    return JSON.parse(readFileSync(join(DOUYIN_DIR, 'VERSION'), 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
 function writeManifest() {
   const manifest = {
     platform: PLATFORM,
@@ -1481,12 +1652,14 @@ function writeManifest() {
     easel: existsSync(join(EASEL_DIR, 'VERSION')),
     dreamina: dreaminaVersions(),
     libtv: libtvVersions(),
+    douyin: douyinVersions(),
     pinned: {
       node: INPUTS.node.version,
       winTerminalInspector: INPUTS.winTerminalInspector?.commit,
       dreamina: INPUTS.dreamina?.version,
       dreaminaCanvas: INPUTS.dreamina?.canvasVersion,
       libtv: INPUTS.libtv?.version,
+      douyin: INPUTS.douyin?.version,
     },
     // Only stages the pins were actually compared against in this run.
     verified: { ...verified },
@@ -1600,6 +1773,11 @@ async function main() {
     step(`libtv step skipped (--only ${ONLY})`);
   } else {
     await stageLibtv();
+  }
+  if (!wants('douyin')) {
+    step(`douyin step skipped (--only ${ONLY})`);
+  } else {
+    await stageDouyin();
   }
   writeManifest();
 }
