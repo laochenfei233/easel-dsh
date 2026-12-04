@@ -1,6 +1,6 @@
 [package]
 name = "dsh-desktop"
-version = "0.2.3-alpha.3"
+version = "0.2.3-alpha.4"
 description = "Easel-dsh desktop shell (Tauri 2)"
 authors = ["dsh-desktop contributors"]
 license = "MIT"
