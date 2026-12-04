@@ -10,7 +10,6 @@ const electron = vi.hoisted(() => ({
   contextBridge: { exposeInMainWorld: vi.fn() },
   ipcRenderer: { invoke: vi.fn(), on: vi.fn(), off: vi.fn(), send: vi.fn() },
   webUtils: { getPathForFile: vi.fn() },
-  sharedTexture: { subtle: { finishTransferSharedTexture: vi.fn() } },
 }))
 vi.mock('electron', () => electron)
 vi.mock('../src/preload-platform.ts', () => ({ markDocumentPlatform: vi.fn(), syncWindowFullscreen: vi.fn() }))
@@ -18,10 +17,7 @@ vi.mock('../src/preload-theme.ts', () => ({ syncNativeTheme: vi.fn() }))
 vi.mock('../src/preload-windows.ts', () => ({ syncWindowsAppearance: vi.fn() }))
 vi.mock('../src/preload-mandatory-overlay.ts', () => ({ installMandatoryUpdateOverlay: vi.fn() }))
 
-beforeEach(() => {
-  vi.stubGlobal('process', { ...process, isMainFrame: true })
-  vi.stubGlobal('navigation', new EventTarget())
-})
+beforeEach(() => { vi.stubGlobal('process', { ...process, isMainFrame: true }) })
 afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.resetModules() })
 
 it('reads only native login API-key presence through the onboarding bridge', async () => {
@@ -40,19 +36,6 @@ it('exposes onboarding size activation to the application document', async () =>
   api.setActive(true)
   api.setActive(false)
   expect(electron.ipcRenderer.send.mock.calls).toEqual([[DESKTOP_IPC.onboardingActive, true], [DESKTOP_IPC.onboardingActive, false]])
-})
-
-it('routes original-file requests through the trusted application bridge', async () => {
-  vi.stubGlobal('location', new URL('dsh-app://app/'))
-  await import('../src/preload-app.ts')
-  const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
-  const request = { url: 'https://images.example/original.gif', name: 'image.gif', mode: 'download' as const }
-  await api.fileActions.save(request)
-  await api.fileActions.readClipboardImage('https://images.example/original.gif')
-  expect(electron.ipcRenderer.invoke.mock.calls).toEqual([
-    [DESKTOP_IPC.fileSave, request],
-    [DESKTOP_IPC.clipboardImageRead, 'https://images.example/original.gif'],
-  ])
 })
 
 it('limits product documents to update status and a native confirmation action', async () => {
@@ -296,38 +279,3 @@ const imageProtocol = (value: import('../src/ipc.ts').DshDesktopProductApi['file
 const imageProtocolBack = (value: DesktopFileDrag): import('../src/ipc.ts').DshDesktopProductApi['fileDrag'] => value
 void imageProtocol
 void imageProtocolBack
-
-it.each(['about:blank', 'about:blank#fragment'])('cancels %s before replacing the product document', async (url) => {
-  vi.stubGlobal('location', new URL('dsh-app://app/'))
-  await import('../src/preload-app.ts')
-  const event = Object.assign(new Event('navigate', { cancelable: true }), { destination: { url } })
-  navigation.dispatchEvent(event)
-  expect(event.defaultPrevented).toBe(true)
-})
-
-it.each(['dsh-app://app/?next', 'dsh-app://app/#part', 'https://example.com/'])('leaves %s to normal navigation policy', async (url) => {
-  vi.stubGlobal('location', new URL('dsh-app://app/'))
-  await import('../src/preload-app.ts')
-  const event = Object.assign(new Event('navigate', { cancelable: true }), { destination: { url } })
-  navigation.dispatchEvent(event)
-  expect(event.defaultPrevented).toBe(false)
-})
-
-
-it('exposes channel choices and scoped subscriptions without exposing updater objects', async () => {
-  vi.stubGlobal('location', new URL('dsh-app://app/index.html'))
-  await import('../src/preload-app.ts')
-  const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
-  await api.updates.channels.get()
-  await api.updates.channels.set('stable')
-  expect(electron.ipcRenderer.invoke.mock.calls).toEqual([[DESKTOP_IPC.updatesChannelGet], [DESKTOP_IPC.updatesChannelSet, 'stable']])
-  const listener = vi.fn()
-  const dispose = api.updates.channels.subscribe(listener)
-  const handler = electron.ipcRenderer.on.mock.calls.find(([channel]) => channel === DESKTOP_IPC.updatesChannelChanged)?.[1] as
-    (event: unknown, state: unknown) => void
-  const state = { channel: 'stable', unlocked: false, changing: false }
-  handler({}, state)
-  expect(listener).toHaveBeenCalledWith(state)
-  dispose()
-  expect(electron.ipcRenderer.off).toHaveBeenCalledWith(DESKTOP_IPC.updatesChannelChanged, handler)
-})

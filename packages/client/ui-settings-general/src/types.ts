@@ -47,7 +47,11 @@ export type DesktopUpdateChannel = 'nightly' | 'stable'
 /** Current runtime selection and application status; failure never implies a successful switch. */
 export interface DesktopChannelState {
   readonly channel: DesktopUpdateChannel | null
-  readonly unlocked: boolean
+  // EASEL-DIVERGENCE(easel-desktop-shell): the frozen Electron shell still reports the packaged channel.
+  readonly packagedChannel?: DesktopUpdateChannel
+  // Both channel readers compare `=== true` / `!unlocked`, so the frozen shell
+  // that never tracked `unlocked` reads as locked without a second field.
+  readonly unlocked?: boolean
   readonly changing: boolean
   readonly error?: 'read' | 'format' | 'channel' | 'cleanup'
 }
