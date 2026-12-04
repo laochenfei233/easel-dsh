@@ -41,7 +41,7 @@ commits: d81dde4eb6..054770fa3c
 ### S2.3 排除面（alpha.2 轮政策 + 本轮修订）
 
 - `.github`：只保留 `desktop-release.yml`；上游 workflow 改动拒收（含新增文件，本轮拒收 `weighted-approval-machine.yml`）。
-- **`apps/desktop` 整面跟随上游（本轮政策转向）**：该面是上游 Electron 壳与其发布管线，不含任何 Easel 内容（零 EASEL-DIVERGENCE 标记，desktop-tauri 不引用它）；alpha.2 轮的「冻结 ours」留下的是陈旧上游 vintage + 本地路径恢复补丁，每轮同步都要付恢复-修复税，本轮废除该冻结、整面取 841f76d3c5（374 文件对齐，逐字节一致）。`desktop-host` / `desktop-publisher` 继续跟随上游。
+- **`apps/desktop` 维持冻结（用户裁定，撤销本轮的跟随上游试点）**：该面回滚到 master 冻结 vintage 逐字节一致。冻结面与跟随面的漂移以双语义 shim 收口：`DesktopChannelState` 的 `packagedChannel`/`unlocked` 改 optional（两个读取点 `=== true`/`!unlocked` 均容 undefined）、冻结 WelcomePage 的 primitives 深路径跟随 `src/client` 重构、上游新增的 `native-package-builds.mjs/.d.mts` 补回（frame-forwarding 测试引用）。`desktop-host` / `desktop-publisher` 跟随上游。
 - `scripts/` CI/发布 spec 取 ours（2026-11-03 收敛决定延续）。
 - `apps/web` 本侧已删的 e2e/expected 保持删除，其余随上游。
 
