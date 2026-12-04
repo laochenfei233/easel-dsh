@@ -4,7 +4,7 @@ status: delivered
 updated: 2026-12-04
 branch: sync/upstream-0-2-3-alpha-3
 worktree: .worktrees/easel-upstream-a3 (base master d81dde4eb6)
-commits: d81dde4eb6..054770fa3c
+commits: d81dde4eb6..f4f2672502
 ---
 
 # 上游 dsh 同步（0.2.3-alpha.2 → 0.2.3-alpha.3）
@@ -13,7 +13,7 @@ commits: d81dde4eb6..054770fa3c
 
 **What was built** — 产品线吸收上游 dsh 0.2.3-alpha.2 → 0.2.3-alpha.3（4b399c39a6..841f76d3c5，1150 提交 / 125 PR）：IM 自动化套件（飞书/QQ 适配器、im-core/im-markdown、vendored element/HTTP/fetch-file）、实验性 Connectors hub、React 19 客户端运行时、SQLite 事件行存储与 Session 归档压缩、scoped tool registries、voice-input 云 ASR 默认、Windows 应用授权、回填的 33 篇升级指南与 4 组 persistence 记录。版本家族对齐 0.2.3-alpha.3；桌面壳 bump 0.2.3-alpha.4 并产出本地安装包。**政策转向：apps/desktop（上游 Electron 壳）从「冻结 ours」改为整面跟随上游**——该面零 Easel 内容（无 EASEL-DIVERGENCE 标记、desktop-tauri 零引用），旧冻结只留下一份每轮都要付修复税的陈旧 vintage。抖音开放 CLI 面（mac/linux 打包 + runner 优先）随合并完整保留。
 
-**Verification** — `pnpm run typecheck` 5/5；`pnpm run build` 10/10（含重新生成的 slot-catalog 后复跑 build:artifacts）；`easel/dsh-plugin-easel` node --test 379（368 pass / 11 skip POSIX-only，0 fail）；定向 vitest（ui-schedule/ui-workspace/ui-conversation）63 文件 1155 全绿；cua-windows Windows 车道 87 pass（揭穿并修复上游 disabled fixture 的基线断裂）；`cargo test`（桌面壳）通过；doc-sync 失败集合与 master 基线逐项一致（34 项基线红 − tool catalog 顺带修复 + client catalog 重生成后归零新增）；`git diff master..HEAD -- easel/` 为空。Windows 安装包 `Easel-dsh_0.2.3-alpha.4_x64-setup.exe`（162.53 MiB）+ minisign .sig 产出并复制到 `dist/`；runtime manifest 实证 win 包七件套齐、douyin CLI 按 spec 在 win 构建跳过（Playwright 兜底）。
+**Verification** — 冻结回滚后复跑：`pnpm run typecheck` 5/5（跨面 shim 三处收口后零错误）；`pnpm run build:artifacts` 通过；重打包 `Easel-dsh_0.2.3-alpha.4_x64-setup.exe`（170,403,057 字节）+ .sig 覆盖 dist。此前跟随上游试点轮的同名证据（typecheck 5/5、build 10/10、插件 379、定向 vitest 1155、cua-windows 87、doc-sync 集合对账）见 Journey；`pnpm run build` 10/10（含重新生成的 slot-catalog 后复跑 build:artifacts）；`easel/dsh-plugin-easel` node --test 379（368 pass / 11 skip POSIX-only，0 fail）；定向 vitest（ui-schedule/ui-workspace/ui-conversation）63 文件 1155 全绿；cua-windows Windows 车道 87 pass（揭穿并修复上游 disabled fixture 的基线断裂）；`cargo test`（桌面壳）通过；doc-sync 失败集合与 master 基线逐项一致（34 项基线红 − tool catalog 顺带修复 + client catalog 重生成后归零新增）；`git diff master..HEAD -- easel/` 为空。Windows 安装包 `Easel-dsh_0.2.3-alpha.4_x64-setup.exe`（162.53 MiB）+ minisign .sig 产出并复制到 `dist/`；runtime manifest 实证 win 包七件套齐、douyin CLI 按 spec 在 win 构建跳过（Playwright 兜底）。
 
 **Journey log**
 - 上游 git 端点对 deepseek-ai 组织间歇 reset，`http.version=HTTP/1.1` 一次打通增量 fetch（服务端只发窗口 delta 包，missing=0）；deepseek-harness 本地克隆是 blob:none 部分克隆不能当 fetch 服务端（214k 缺失 blob），gitea 镜像停在 9 月——三路探测后增量 fetch 是唯一正路。
